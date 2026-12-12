@@ -1,0 +1,14 @@
+/dist/
+*.exe
+*.zip
+*.log
+*.test
+*.out
+/workbuddy_local_proxy
+/workbuddy-local-proxy
+.env
+.env.*
+.DS_Store
+*.pem
+*.key
+models.json

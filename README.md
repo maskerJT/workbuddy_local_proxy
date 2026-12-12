@@ -1,0 +1,99 @@
+# WorkBuddy Local Proxy
+
+[![CI](https://github.com/maskerJT/workbuddy_local_proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/maskerJT/workbuddy_local_proxy/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
+
+**WorkBuddy 已经答完，却又弹出 `Custom model error · 10000`？** 如果日志同时出现 `inputTokensDetails`、`cache_write_tokens_details` 和 `expected number, received object`，这个小工具可以帮你处理不兼容的用量字段。其他原因也可能触发 10000，请先核对症状。
+
+[**下载 Windows x64 版（大多数 Intel / AMD 电脑）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/workbuddy-local-proxy-windows-amd64.zip) · [Windows ARM64 版（骁龙等 ARM 电脑）](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/workbuddy-local-proxy-windows-arm64.zip) · [版本说明和校验值](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest)
+
+单文件运行，中文配置页，免安装，无需管理员权限、Python 或 Node.js。独立社区项目，采用 MIT 许可，与腾讯和 OpenAI 无隶属关系。
+
+## 三步开始
+
+1. **在运行 WorkBuddy 的同一台电脑上**解压 ZIP，双击 `workbuddy-local-proxy.exe`。程序先离线自检，再打开[本机状态页](http://127.0.0.1:8765/)。最小化控制台窗口即可，网页可以关闭。程序没有设置开机自启。
+2. **复制地址**。进入 WorkBuddy → 设置 → 模型。如果已经在使用 OpenAI Responses API 且关闭了自定义协议，只需把原来的 `https://api.openai.com/v1` 改为 `http://127.0.0.1:8765/v1`。首次添加见下表。
+3. **验证完整对话**。保存后新建任务，手动选中自定义模型，发送“只回复 23 加 19 的结果，不用工具”。确认状态页请求次数增加、得到 42，且任务结束时没有再弹 10000。真实调用会使用 OpenAI API 额度。
+
+| WorkBuddy 中的选项 | 建议值 |
+| --- | --- |
+| 提供商 Provider | 自定义 Custom |
+| 地址 Endpoint | `http://127.0.0.1:8765/v1` |
+| 模型名 Model Name | `gpt-6.2-sol` |
+| API Key | 只在 WorkBuddy 中填写自己的 OpenAI API Key |
+| OpenAI Responses API | **开启** |
+| 自定义协议 Custom Protocol | **关闭**，由客户端追加路径 |
+| 工具调用、图片输入、推理 | 按需开启。Sol 建议推理强度 Medium，勿选 none |
+| 输入和输出上限 | 保持默认 |
+
+### 操作提示
+
+- 如果客户端要求完整路径，可**保留 OpenAI Responses API 开启**，开启自定义协议并改填 `http://127.0.0.1:8765/v1/responses`。两种设置最终都应发出 `POST /v1/responses`。
+- 不同版本的选项可能不同。[WorkBuddy 官方说明](https://www.workbuddy.ai/docs/zh/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Model-Configuration) 主要介绍 Chat Completions。若找不到 **OpenAI Responses API** 开关，先检查更新。仅切换“自定义协议”无法把 Chat Completions 转为 Responses。
+- **停止或卸载**时，先将 WorkBuddy 地址改回原值，再按 Ctrl+C 或关闭代理窗口，最后删除解压目录即可。下次使用本地地址前先启动代理。
+- 如果 Windows 提示发布者未知，发行包未做代码签名。可以先核对 SHA-256 或从源码构建。请保留系统安全防护。
+
+## 看懂状态页
+
+状态页每 3 秒更新。请求次数统计尝试转发的次数，修正次数按被改写的普通响应或流式事件累计，重启清零。自检不访问网络，不验证密钥或账户权限。
+
+| 现象 | 先做什么 |
+| --- | --- |
+| 没弹出浏览器 | 检查控制台显示启动成功，再打开 http://127.0.0.1:8765/ |
+| 端口已被使用 | 先确认原控制台是否仍在运行。无法确认时勿发送密钥，改用下文的其他端口 |
+| 请求为 0 | 选择自定义模型并新建对话。地址用字面量 `127.0.0.1`，不要换成局域网 IP。路径被拒绝的请求不计数 |
+| 连接测试报错 | 连接测试和正式请求可能不同。用新任务核验，并查看状态页提示。程序不会伪造成功响应 |
+| 路径错误或提示 Chat Completions | 检查 Responses 开关及自动补全，确保路径以单个 `/v1/responses` 结束 |
+| 401 / 403 | 核对密钥、项目及模型权限。本工具也会拒绝来自浏览器网页的 API 调用及 Host 不匹配的请求 |
+| 429 / 502 | 分别检查额度与速率限制，或电脑能否直连 `api.openai.com`、TLS 验证是否通过。程序不读取系统或环境代理 |
+| 200 但修正为 0 | 这次可能没有嵌套字段。若任务已完成，无需额外处理。HTTP 200 不能保证所有流式事件均成功 |
+| 仍有 10000 | 检查是否选对模型，查看 WorkBuddy 的具体错误路径。请勿公开完整日志、请求体、账户资料或密钥 |
+
+## 原理和边界
+
+```text
+WorkBuddy → 127.0.0.1:8765 → https://api.openai.com
+          ← 修正用量明细 ← JSON / SSE
+```
+
+[OpenAI 的 Responses 结构](https://developers.openai.com/api/reference/resources/responses/methods/create) 允许缓存写入明细为对象。例如下面的模拟数据，部分客户端只接受数字，导致回答完成后解析失败。
+
+```json
+{
+  "usage": {
+    "input_tokens_details": {
+      "cached_tokens": 20,
+      "cache_write_tokens": 8,
+      "cache_write_tokens_details": {"ttl_12h_tokens": 8}
+    }
+  }
+}
+```
+
+代理在普通 JSON 的 `usage` 及流式事件的 `response.usage` 下，仅删除 `input_tokens_details.cache_write_tokens_details` 的非数字值。保留同级数字、总用量、回答、推理和工具参数。没有命中的事件原样转发。改写的 JSON 键顺序和空白可能变化。缓存时长细分将不再显示，OpenAI 端实际计费不受影响。
+
+- 只接受本机的 `POST /v1/responses`、`POST /v1/responses/compact` 和 `GET /v1/models`，固定发往 OpenAI 官方 HTTPS 地址。不支持任意目标、重定向、Chat Completions 转换或 WebSocket。
+- 请求体上限 96 MiB，单个 JSON 响应或单个 SSE 事件上限 64 MiB。最多 8 个并发请求，等待上游响应头最长 5 分钟，单次上游请求最长 30 分钟。超限或中断可能导致任务失败。
+- 本机 HTTP 段使用回环地址。代理在内存中接收并转发密钥和对话，不落盘、不写访问日志、不主动收集遥测；WorkBuddy 自己的密钥存储及日志策略仍然适用。请只在可信电脑上运行，并确认端口属于本程序。勿将端口共享至局域网或公网。
+- 开发依据为 WorkBuddy AI 5.12.4 的 macOS 错误样本及模拟数据。自动化测试不使用真实密钥；Windows 客户端版本、模型权限和实际任务仍需在目标机验证。[GPT-6.2 Sol 模型说明](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+
+## 可选命令与开发
+
+无需命令行即可使用。高级用户可在解压目录打开 PowerShell。
+
+```powershell
+.\workbuddy-local-proxy.exe -check
+.\workbuddy-local-proxy.exe -port 18765 -no-browser
+```
+
+换端口后，WorkBuddy 地址同步改为 `http://127.0.0.1:18765/v1`。状态接口为 `GET /healthz`，只返回版本、统计和最近的状态码/问题类别。
+
+源码使用 Go 1.25+ 标准库。可在 Windows、macOS 或 Linux 运行。
+
+```sh
+go test ./...
+go vet ./...
+go build -trimpath -o workbuddy-local-proxy.exe .
+```
+
+macOS / Linux 可执行 `go test -race ./...` 及 `sh scripts/release.sh`，在 `dist/` 生成两种 Windows 架构的 ZIP 和校验值。贡献时请提供可复现的模拟数据和测试，勿提交真实凭据或会话内容。

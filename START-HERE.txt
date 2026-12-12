@@ -1,0 +1,30 @@
+WorkBuddy Local Proxy    |    Windows 快速上手
+
+1. 解压后双击 workbuddy-local-proxy.exe。无需管理员权限。
+   浏览器会打开配置页。没看到页面？请访问 http://127.0.0.1:8765/
+   确认控制台显示启动成功。窗口可以最小化，关闭它将停止代理。
+
+2. WorkBuddy → 设置 → 模型 → 编辑已有模型，或添加 Custom 自定义模型。
+   已有 OpenAI Responses 模型且自定义协议关闭时，只改地址即可。
+
+   地址 Endpoint             http://127.0.0.1:8765/v1
+   模型 Model Name           gpt-6.2-sol
+   API Key                   只在 WorkBuddy 填自己的 OpenAI 密钥
+   OpenAI Responses API      开
+   自定义协议 Custom Protocol  关
+   工具调用、图片输入、推理     开，推理选 Medium
+
+3. 保存，新建对话，手动选 gpt-6.2-sol。发送「仅回复 23 加 19 的结果，不用工具」。
+   预期看到 42，任务正常结束，状态页请求数上升。真实请求会使用你的 API 额度。
+   如版本没有 Responses API 开关，请查看项目说明。单独的连接测试不能证明对话正常。
+
+安全
+   代理只向 api.openai.com 转发，不保存密钥。若程序提示端口被占用，
+   请先确认原代理仍在运行或改用其他端口，确认前不要发送任何请求。
+   请勿在状态页或 GitHub Issue 输入密钥。首次使用前可核对发布页 SHA256SUMS.txt。
+
+恢复官方直连
+   先将 WorkBuddy 地址改回 https://api.openai.com/v1，保持 Responses API 开启。
+   完成后再关闭代理窗口。下次使用代理时先启动程序。
+
+源码与故障排查    https://github.com/maskerJT/workbuddy_local_proxy
