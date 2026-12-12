@@ -19,7 +19,7 @@ svg { display: block; width: 38px; height: 38px }
 [data-state="online"] { color: #047968 }
 [data-state="offline"], .warning { color: #a0411b }
 section { margin: 20px 0; background: #fff; border: 1px solid #dbe5ea; border-radius: 16px; box-shadow: 0 4px 12px #162f3c04 }
-.stats { padding: 22px 0; display: grid; grid-template-columns: repeat(3, 1fr); background: #143542; color: #fff; border-radius: 15px 15px 0 0 }
+.stats { padding: 22px 0; display: grid; grid-template-columns: repeat(4, 1fr); background: #143542; color: #fff; border-radius: 15px 15px 0 0 }
 .stats div { padding-left: clamp(12px, 4vw, 30px); min-width: 0 }
 .stats div + div { border-left: 1px solid #ffffff30 }
 dt { font-size: 14px; color: #c4d8df }
@@ -45,7 +45,9 @@ footer { font-size: 13px; gap: 4px 12px }
   label { width: 100% }
   input { padding: 0 7px; font-size: clamp(12px, 3.4vw, 15px) }
   button { padding: 0 8px; min-width: 60px }
-  .stats div { padding-left: 10px }
+  .stats { grid-template-columns: repeat(2, 1fr); gap: 18px 0 }
+  .stats div { padding-left: 18px }
+  .stats div:nth-child(3) { border-left: 0 }
   dt { font-size: 12px }
 }
 </style>
@@ -65,7 +67,8 @@ footer { font-size: 13px; gap: 4px 12px }
   </header>
   <section aria-label="本次运行统计">
     <dl class="stats">
-      <div><dt>请求次数</dt><dd id="requests">—</dd></div>
+      <div><dt>转发次数</dt><dd id="requests">—</dd></div>
+      <div><dt>其中连接测试</dt><dd id="probes">—</dd></div>
       <div><dt>修正次数</dt><dd id="patched">—</dd></div>
       <div><dt>最近 HTTP 状态</dt><dd id="status">—</dd></div>
     </dl>
@@ -91,7 +94,7 @@ footer { font-size: 13px; gap: 4px 12px }
       <li>开启 <strong>OpenAI Responses API</strong>，关闭「自定义协议」。</li>
       <li>开启工具调用、图片输入和推理，将推理强度设为 <strong>Medium</strong>。</li>
     </ul>
-    <p class="note">保存后新建对话，手动选择上面的模型。检查回复是否完整、任务结束时是否还报 10000。内置连接测试仅供参考。</p>
+    <p class="note">WorkBuddy 的「测试连接」会调用 OpenAI，消耗少量额度。保存后请新建对话，手动选择上面的模型，确认回复完整且任务结束时没有报错 10000。</p>
   </section>
   <footer>
     <span>独立开源工具 · <span id="version">本机运行</span></span>
@@ -118,7 +121,8 @@ for (const button of document.querySelectorAll('button[data-for]')) {
 }
 const issues = {
   route: '路径不匹配。请复制下方地址，关闭自定义协议，检查客户端是否重复追加路径。',
-  protocol: '请启用 OpenAI Responses API。此代理不负责转换 Chat Completions 请求。',
+  protocol: '仅转换 WorkBuddy 的固定连接测试，不支持普通 Chat 请求。请启用 OpenAI Responses API，保存后新建对话。',
+  probe: 'OpenAI 返回异常或未生成完整文本。请检查模型设置，再用新对话验证。',
   auth: '请检查 WorkBuddy 中是否已正确填写 OpenAI API Key。',
   upstream: 'OpenAI 返回异常状态。请核对项目权限、模型和可用额度。',
   network: '无法连接 OpenAI。请确认当前网络能直连 api.openai.com，本工具不读取系统代理。',
@@ -127,23 +131,35 @@ const issues = {
   format: '数据格式异常。请检查客户端的接口地址和协议选项。',
   busy: '当前请求过多，请等待现有任务结束后重试。'
 };
+const kinds = {probe: '连接测试', responses: '正式请求', models: '模型列表'};
+function describe(data) {
+  if (!data) return '请确认代理窗口仍在运行，且页面地址中的端口与代理一致。';
+  const {last_kind: kind, last_issue: issue, last_status: status} = data;
+  if (kind === 'local' || issue === 'protocol') {
+    return '本地拦截，没有发往 OpenAI。' + (issues[issue] || '请检查代理配置。');
+  }
+  const prefix = kinds[kind] ? kinds[kind] + ' · ' : '';
+  if (issue === 'upstream' && status === 401) return prefix + 'OpenAI 未接受密钥。请在 WorkBuddy 里更新 API Key，不要把密钥发给他人。';
+  if (issue === 'upstream' && status === 429) return prefix + '已达到频率或额度限制。查看 WorkBuddy 中的具体错误，核对 OpenAI 组织的限额和余额。';
+  if (issue) return prefix + (issues[issue] || '请检查代理配置。');
+  if (!data.requests) return '等待 WorkBuddy 请求。离线自检仅验证本机处理逻辑，未调用 OpenAI。';
+  if (!status) return prefix + '正在等待回复结束…';
+  if (kind === 'probe' && status === 200) return '连接测试已通过。请保存配置并新建对话，确认实际任务能正常结束。';
+  if (kind === 'models') return '已获取模型列表。请选择模型并新建对话，验证实际回复。';
+  if (data.patched > 0) return prefix + '本次运行已修正过缓存明细，按响应或流式事件累计。请在 WorkBuddy 确认本轮任务正常结束。';
+  return prefix + '已转发，暂未遇到需要修正的字段。如果 WorkBuddy 正常完成任务，无需操作。';
+}
 function show(data) {
   el('state').dataset.state = data ? 'online' : 'offline';
   el('state').textContent = data ? '运行中 · 离线自检已通过' : '本机代理离线';
   el('requests').textContent = data?.requests ?? '—';
+  el('probes').textContent = data?.probes ?? '—';
   el('patched').textContent = data?.patched ?? '—';
   el('status').textContent = data?.last_status || '—';
   el('version').textContent = data?.version || '本机运行';
   const hint = el('hint');
   hint.classList.toggle('warning', !data || !!data.last_issue);
-  if (!data) hint.textContent = '请确认代理窗口仍在运行，且页面地址中的端口与代理一致。';
-  else if (data.last_issue === 'upstream' && data.last_status === 401) hint.textContent = 'OpenAI 未接受密钥。请在 WorkBuddy 里更新 API Key，不要把密钥发给他人。';
-  else if (data.last_issue === 'upstream' && data.last_status === 429) hint.textContent = '已达到频率或额度限制。查看 WorkBuddy 中的具体错误，核对 OpenAI 组织的限额和余额。';
-  else if (data.last_issue) hint.textContent = issues[data.last_issue] || '请检查代理配置。';
-  else if (!data.requests) hint.textContent = '等待 WorkBuddy 请求。离线自检仅验证本机处理逻辑，未调用 OpenAI。';
-  else if (!data.last_status) hint.textContent = '已收到请求，正在等待回复结束…';
-  else if (data.patched > 0) hint.textContent = '已修正缓存明细。请在 WorkBuddy 确认本轮任务正常结束。修正次数按响应或流式事件累计。';
-  else hint.textContent = '已转发，暂未遇到需要修正的字段。如果 WorkBuddy 正常完成任务，无需操作。';
+  hint.textContent = describe(data);
 }
 async function refresh() {
   try {

@@ -30,6 +30,8 @@ type status struct {
 	Patched    int    `json:"patched"`
 	LastStatus int    `json:"last_status"`
 	LastIssue  string `json:"last_issue"`
+	LastKind   string `json:"last_kind"`
+	Probes     int    `json:"probes"`
 }
 
 type proxy struct {
@@ -53,16 +55,17 @@ func (p *proxy) snapshot() status {
 	return p.stats
 }
 
-func (p *proxy) record(code, changes int, issue string) {
+func (p *proxy) record(kind string, code, changes int, issue string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.stats.Patched += changes
 	p.stats.LastStatus = code
 	p.stats.LastIssue = issue
+	p.stats.LastKind = kind
 }
 
-func (p *proxy) fail(w http.ResponseWriter, code int, issue, message string) {
-	p.record(code, 0, issue)
+func (p *proxy) fail(w http.ResponseWriter, kind string, code int, issue, message string) {
+	p.record(kind, code, 0, issue)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{
@@ -104,27 +107,29 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	kind := "local"
 	path := r.URL.Path
+	probeOnly := path == "/v1/chat/completions" || path == "/v1/responses/chat/completions" || path == "/v1"
 	switch {
-	case r.Method == http.MethodPost && (path == "/v1/responses" || path == "/v1/responses/compact"):
+	case r.Method == http.MethodPost && (path == "/v1/responses" || path == "/v1/responses/compact" || probeOnly):
 	case r.Method == http.MethodGet && path == "/v1/models":
 	case strings.HasSuffix(path, "/chat/completions"):
-		p.fail(w, 400, "protocol", "Enable OpenAI Responses API in WorkBuddy. Chat Completions is not supported.")
+		p.fail(w, kind, 400, "protocol", "Enable OpenAI Responses API in WorkBuddy. Chat Completions is not supported.")
 		return
 	default:
-		p.fail(w, 404, "route", "Use http://"+p.host+"/v1 with OpenAI Responses API enabled, or the full /v1/responses endpoint.")
+		p.fail(w, kind, 404, "route", "Use http://"+p.host+"/v1 with OpenAI Responses API enabled, or the full /v1/responses endpoint.")
 		return
 	}
 	auth := r.Header.Values("Authorization")
 	if len(auth) != 1 || !strings.HasPrefix(auth[0], "Bearer ") || strings.TrimSpace(auth[0][7:]) == "" {
-		p.fail(w, 401, "auth", "Enter an OpenAI API key in WorkBuddy.")
+		p.fail(w, kind, 401, "auth", "Enter an OpenAI API key in WorkBuddy.")
 		return
 	}
 	select {
 	case p.slots <- struct{}{}:
 		defer func() { <-p.slots }()
 	default:
-		p.fail(w, 503, "busy", "Too many simultaneous requests.")
+		p.fail(w, kind, 503, "busy", "Too many simultaneous requests.")
 		return
 	}
 
@@ -134,20 +139,34 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, r.Method, upstreamBase+path, nil)
 	if err != nil {
-		p.fail(w, 400, "route", "Invalid request.")
+		p.fail(w, kind, 400, "route", "Invalid request.")
 		return
 	}
+	var test *connectionProbe
 	if r.Method == http.MethodPost {
 		if r.ContentLength > maxRequestSize {
-			p.fail(w, 413, "size", "Request exceeds 96 MiB.")
+			p.fail(w, kind, 413, "size", "Request exceeds 96 MiB.")
 			return
 		}
 		if enc := r.Header.Get("Content-Encoding"); enc != "" && enc != "identity" {
-			p.fail(w, 415, "format", "Expected uncompressed JSON.")
+			p.fail(w, kind, 415, "format", "Expected uncompressed JSON.")
 			return
 		}
-		req.Body = http.MaxBytesReader(w, r.Body, maxRequestSize)
-		req.ContentLength = r.ContentLength
+		if probeOnly || path == "/v1/responses" {
+			test, err = inspectProbe(r)
+			if err != nil {
+				p.fail(w, kind, 400, "format", "Could not read request.")
+				return
+			}
+			if test == nil && probeOnly {
+				p.fail(w, kind, 400, "protocol", "Only WorkBuddy connection tests use this route. Enable OpenAI Responses API for chat.")
+				return
+			}
+		}
+		if test == nil {
+			req.Body = http.MaxBytesReader(w, r.Body, maxRequestSize)
+			req.ContentLength = r.ContentLength
+		}
 		req.Header.Set("Content-Type", "application/json")
 	}
 	for _, key := range []string{"Authorization", "Accept", "OpenAI-Organization", "OpenAI-Project", "OpenAI-Beta", "X-Client-Request-Id", "Idempotency-Key"} {
@@ -156,7 +175,19 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	req.Header.Set("User-Agent", "WorkBuddyLocalProxy/"+version)
+	switch {
+	case test != nil:
+		kind = "probe"
+		test.prepare(req)
+	case path == "/v1/models":
+		kind = "models"
+	default:
+		kind = "responses"
+	}
 	p.mu.Lock()
+	if test != nil {
+		p.stats.Probes++
+	}
 	p.stats.Requests++
 	p.mu.Unlock()
 	// RoundTrip does not follow redirects (including 307/308 with a body).
@@ -164,15 +195,15 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			p.fail(w, 413, "size", "Request exceeds 96 MiB.")
+			p.fail(w, kind, 413, "size", "Request exceeds 96 MiB.")
 		} else {
-			p.fail(w, 502, "network", "Cannot reach api.openai.com. Check connectivity and TLS.")
+			p.fail(w, kind, 502, "network", "Cannot reach api.openai.com. Check connectivity and TLS.")
 		}
 		return
 	}
 	defer res.Body.Close()
 	if res.StatusCode >= 300 && res.StatusCode < 400 {
-		p.fail(w, 502, "upstream", "Unexpected upstream redirect refused.")
+		p.fail(w, kind, 502, "upstream", "Unexpected upstream redirect refused.")
 		return
 	}
 	for _, key := range []string{"X-Request-Id", "Retry-After", "OpenAI-Processing-Ms", "X-Ratelimit-Remaining-Requests", "X-Ratelimit-Remaining-Tokens"} {
@@ -189,7 +220,17 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(res.StatusCode)
 		_, _ = io.Copy(w, res.Body)
-		p.record(res.StatusCode, 0, "upstream")
+		p.record(kind, res.StatusCode, 0, "upstream")
+		return
+	}
+	if test != nil {
+		const maxReply = 1 << 20
+		data, err := io.ReadAll(io.LimitReader(res.Body, maxReply+1))
+		if err != nil || len(data) > maxReply || media != "application/json" || !test.reply(w, data) {
+			p.fail(w, kind, 502, "probe", "OpenAI did not return a completed text response to the connection test.")
+			return
+		}
+		p.record(kind, 200, 0, "")
 		return
 	}
 	switch media {
@@ -199,19 +240,19 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = http.NewResponseController(w).Flush()
 		count, err := forwardSSE(w, res.Body)
 		if err != nil {
-			p.record(res.StatusCode, count, "stream")
+			p.record(kind, res.StatusCode, count, "stream")
 			// Never report a clean EOF for a truncated response.
 			panic(http.ErrAbortHandler)
 		}
-		p.record(res.StatusCode, count, "")
+		p.record(kind, res.StatusCode, count, "")
 	case "application/json":
 		body, err := io.ReadAll(io.LimitReader(res.Body, maxJSONSize+1))
 		if err != nil {
-			p.fail(w, 502, "network", "Upstream response was interrupted.")
+			p.fail(w, kind, 502, "network", "Upstream response was interrupted.")
 			return
 		}
 		if len(body) > maxJSONSize {
-			p.fail(w, 502, "size", "JSON response exceeds 64 MiB. Try streaming.")
+			p.fail(w, kind, 502, "size", "JSON response exceeds 64 MiB. Try streaming.")
 			return
 		}
 		h.Set("Content-Type", "application/json")
@@ -220,11 +261,11 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if patched {
 			n = 1
 		}
-		p.record(res.StatusCode, n, "")
+		p.record(kind, res.StatusCode, n, "")
 		w.WriteHeader(res.StatusCode)
 		_, _ = w.Write(result)
 	default:
-		p.fail(w, 502, "format", "Expected JSON or an event stream from OpenAI.")
+		p.fail(w, kind, 502, "format", "Expected JSON or an event stream from OpenAI.")
 	}
 }
 

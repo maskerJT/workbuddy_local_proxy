@@ -85,7 +85,7 @@ func TestRequestAndResponse(t *testing.T) {
 		if w.Code != 200 || w.Body.String() != fixedFixture || w.Header().Get("Set-Cookie") != "" || w.Header().Get("Content-Length") != "" || w.Header().Get("X-Request-Id") != "test-id" {
 			t.Fatalf("%d %s", w.Code, w.Body.String())
 		}
-		if p.snapshot() != (status{Version: version, Requests: 1, Patched: 1, LastStatus: 200}) {
+		if p.snapshot() != (status{Version: version, Requests: 1, Patched: 1, LastStatus: 200, LastKind: "responses"}) {
 			t.Fatal(p.snapshot())
 		}
 	}
