@@ -7,7 +7,44 @@
 
 [**下载 Windows x64 版（大多数 Intel / AMD 电脑）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/workbuddy-local-proxy-windows-amd64.zip) · [Windows ARM64 版（骁龙等 ARM 电脑）](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/workbuddy-local-proxy-windows-arm64.zip) · [版本说明和校验值](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest)
 
-解压即用，中文配置页，免安装，无需管理员权限、Python 或 Node.js。独立社区项目，采用 MIT 许可，与腾讯和 OpenAI 无隶属关系。
+可以用命令行安装，或手动解压 ZIP。无需管理员权限、Python 或 Node.js。独立社区项目，采用 MIT 许可，与腾讯和 OpenAI 无隶属关系。
+
+## 命令行安装（推荐）
+
+在 **Windows PowerShell 5.1 或 PowerShell 7** 中粘贴下方整行。它会从本项目下载并运行[安装脚本](install.ps1)，请先确认信任此仓库。需要手动检查文件的用户可以直接用上方 ZIP。
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/maskerJT/workbuddy_local_proxy/main/install.ps1)))
+```
+
+安装器自动识别 Windows x64 / ARM64，下载固定版本的 GitHub 发布包，先核对脚本中固定的 SHA-256，再执行离线自检。安装位置为 `%LOCALAPPDATA%\Programs\WorkBuddyLocalProxy\bin`，会添加到当前用户的 PATH。它不会启动服务、配置自启、读取密钥或修改 WorkBuddy。安装后可在同一窗口检查版本并运行自检。
+
+```powershell
+wbproxy version
+wbproxy check
+```
+
+**只想增加生图功能？** 保持原来的聊天代理和 TUN，在同一窗口执行 `wbproxy images`。按向导提示输入 API Key，接着按下文的[生图步骤](#用自己的-openai-api-生图)添加连接器。不要把密钥写在命令行参数里。
+
+| 命令 | 用途 |
+| --- | --- |
+| `wbproxy images` | 设置生图凭据并复制 MCP 配置 |
+| `wbproxy image-config` | 重新显示不含密钥的 JSON |
+| `wbproxy start` | 启动聊天代理，保留这个终端窗口。已有同端口服务时无需启动第二次 |
+| `wbproxy proxy` | 通过本机 HTTP 代理启动聊天兼容服务 |
+| `wbproxy status` | 打开默认 8765 端口状态页 |
+| `wbproxy remove-key` | 确认后移除当前用户的本地生图凭据 |
+| `wbproxy help` | 查看可用命令 |
+
+**更新**时重新运行安装命令即可。若提示程序在用，请先关闭命令行安装的代理并断开对应的生图连接器。重复安装不会重复写入 PATH。切换到 CLI 后，原手动解压目录不会被接管。若之前手动导入过生图配置，请用 `wbproxy image-config` 更新连接器中的路径。
+
+**卸载**前先停止 CLI 启动的服务并在 WorkBuddy 里移除对应连接器。如果还要移除保存的生图凭据，请先运行 `wbproxy remove-key`。以下命令保留图片和凭据，只删除本安装器管理的程序及其添加的用户 PATH 项。
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/maskerJT/workbuddy_local_proxy/main/install.ps1))) -Uninstall
+```
+
+## 手动解压
 
 | 我想做什么 | 解压后从这里开始 |
 | --- | --- |
@@ -143,7 +180,7 @@ WorkBuddy → 127.0.0.1:8765 → https://api.openai.com
 
 ## 可选命令与开发
 
-无需命令行即可使用。高级用户可在解压目录打开 PowerShell。
+使用 ZIP 的用户也可以在解压目录打开 PowerShell。
 
 ```powershell
 .\workbuddy-local-proxy.exe -check
@@ -161,3 +198,5 @@ go build -trimpath -o workbuddy-local-proxy.exe .
 ```
 
 macOS / Linux 可执行 `go test -race ./...` 及 `sh scripts/release.sh`，在 `dist/` 生成两种 Windows 架构的 ZIP 和校验值。贡献时请提供可复现的模拟数据和测试，勿提交真实凭据或会话内容。
+
+发布维护者更新 `install.ps1` 时，需将版本号与两个架构的 SHA-256 一起更新到经过核验的公开发行包。安装器测试覆盖 Windows PowerShell 5.1 和 PowerShell 7。
