@@ -1,0 +1,248 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+const imageToolName = "openai_generate_image"
+
+func imageTool() map[string]any {
+	return map[string]any{
+		"name":        imageToolName,
+		"description": "仅在用户明确要求生图时调用用户的 OpenAI API，消耗 API 额度。每次生成一张 PNG，只返回本机文件绝对路径，不回传图像字节。出错时请告知用户，不要自动重试或改用 WorkBuddy 原生 ImageGen。",
+		"inputSchema": map[string]any{
+			"type": "object", "additionalProperties": false, "required": []string{"prompt"},
+			"properties": map[string]any{
+				"prompt": map[string]any{"type": "string", "minLength": 1, "maxLength": maxImagePrompt, "description": "要生成的图片描述"},
+				"shape":  map[string]any{"type": "string", "enum": []string{"square", "landscape", "portrait"}},
+			},
+		},
+	}
+}
+
+// Only called on a validated JSON value. Reject repeated or case-folded names
+// rather than letting encoding/json silently override a paid tool's arguments.
+func mcpObject(raw []byte, fields ...string) map[string]json.RawMessage {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := d.Token(); err != nil || token != json.Delim('{') {
+		return nil
+	}
+	obj := make(map[string]json.RawMessage)
+	for d.More() {
+		token, err := d.Token()
+		key, ok := token.(string)
+		if err != nil || !ok || obj[key] != nil || !slices.Contains(fields, key) {
+			return nil
+		}
+		var value json.RawMessage
+		if d.Decode(&value) != nil {
+			return nil
+		}
+		obj[key] = value
+	}
+	return obj
+}
+
+func mcpString(raw []byte) string {
+	var s string
+	_ = json.Unmarshal(raw, &s)
+	return s
+}
+
+// Preserve integer IDs exactly and keep them distinct from string IDs.
+func mcpID(raw []byte) any {
+	if len(raw) > 0 {
+		if raw[0] == '"' {
+			return mcpString(raw)
+		}
+		if (raw[0] == '-' || (raw[0] >= '0' && raw[0] <= '9')) && !bytes.ContainsAny(raw, ".eE") {
+			return json.Number(raw)
+		}
+	}
+	return nil
+}
+
+func parseImageCall(raw []byte) (imageArgs, bool) {
+	params := mcpObject(raw, "name", "arguments", "_meta")
+	if mcpString(params["name"]) != imageToolName {
+		return imageArgs{}, false
+	}
+	if meta := params["_meta"]; len(meta) != 0 && meta[0] != '{' {
+		return imageArgs{}, false
+	}
+	args := mcpObject(params["arguments"], "prompt", "shape")
+	a := imageArgs{Prompt: mcpString(args["prompt"]), Shape: mcpString(args["shape"])}
+	if strings.TrimSpace(a.Prompt) == "" || strings.ContainsRune(a.Prompt, 0) || utf8.RuneCountInString(a.Prompt) > maxImagePrompt {
+		return imageArgs{}, false
+	}
+	if args["shape"] != nil && (a.Shape == "" || a.size() == "") {
+		return imageArgs{}, false
+	}
+	return a, true
+}
+
+func mcpError(id any, code int, message string) map[string]any {
+	return map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": message}}
+}
+
+func mcpResult(id, result any) map[string]any {
+	return map[string]any{"jsonrpc": "2.0", "id": id, "result": result}
+}
+
+func imageToolResult(id any, text string, failed bool) map[string]any {
+	if failed {
+		text += " 请勿自动重试或改用 WorkBuddy 原生 ImageGen。"
+	}
+	return mcpResult(id, map[string]any{
+		"content": []any{map[string]string{"type": "text", "text": text}},
+		"isError": failed,
+	})
+}
+
+type imageMCP struct {
+	generate           func(context.Context, imageArgs) (string, error)
+	initialized, ready bool
+	used               map[any]bool
+	active             any
+	cancel             context.CancelFunc
+	done               chan map[string]any
+}
+
+func (s *imageMCP) handle(ctx context.Context, line []byte) map[string]any {
+	if !utf8.Valid(line) || !json.Valid(line) {
+		return mcpError(nil, -32700, "JSON 格式错误")
+	}
+	m := mcpObject(line, "jsonrpc", "id", "method", "params")
+	method, params, id := mcpString(m["method"]), m["params"], mcpID(m["id"])
+	if mcpString(m["jsonrpc"]) != "2.0" || method == "" || (m["id"] != nil && id == nil) {
+		return mcpError(nil, -32600, "无效的 JSON-RPC 请求")
+	}
+	if id == nil {
+		switch method {
+		case "notifications/initialized":
+			if s.initialized && (params == nil || mcpObject(params, "_meta") != nil) {
+				s.ready = true
+			}
+		case "notifications/cancelled":
+			p := mcpObject(params, "requestId", "reason", "_meta")
+			if s.active != nil && mcpID(p["requestId"]) == s.active {
+				s.cancel()
+				s.active = nil // Discard late results, but stay busy until the worker exits.
+			}
+		}
+		return nil
+	}
+	switch method {
+	case "ping":
+		return mcpResult(id, struct{}{})
+	case "initialize":
+		p := mcpObject(params, "protocolVersion", "capabilities", "clientInfo", "_meta")
+		v := mcpString(p["protocolVersion"])
+		if v == "" || s.initialized {
+			return mcpError(id, -32602, "无效或重复的初始化请求")
+		}
+		switch v {
+		case "2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25":
+		default:
+			v = "2025-11-25"
+		}
+		s.initialized = true
+		return mcpResult(id, map[string]any{
+			"protocolVersion": v,
+			"capabilities":    map[string]any{"tools": struct{}{}},
+			"serverInfo":      map[string]string{"name": "workbuddy-local-proxy", "version": version},
+		})
+	case "tools/list", "tools/call":
+		if !s.ready {
+			return mcpError(id, -32002, "请先完成 MCP 初始化")
+		}
+		if method == "tools/list" {
+			return mcpResult(id, map[string]any{"tools": []any{imageTool()}})
+		}
+		args, ok := parseImageCall(params)
+		if !ok {
+			return mcpError(id, -32602, "请使用 openai_generate_image，提供有效的 prompt 和可选的 shape")
+		}
+		if s.used[id] {
+			return mcpError(id, -32600, "重复的生图请求 ID")
+		}
+		if s.done != nil {
+			return imageToolResult(id, "正在生成另一张图片，本次请求未执行。", true)
+		}
+		s.used[id] = true
+		job, cancel := context.WithCancel(ctx)
+		done := make(chan map[string]any, 1)
+		s.active, s.cancel, s.done = id, cancel, done
+		go func() {
+			if job.Err() != nil {
+				done <- nil
+				return
+			}
+			path, err := s.generate(job, args)
+			if err != nil {
+				done <- imageToolResult(id, err.Error(), true)
+			} else {
+				done <- imageToolResult(id, path, false)
+			}
+		}()
+		return nil
+	default:
+		return mcpError(id, -32601, "不支持的 MCP 方法")
+	}
+}
+
+// A single event loop owns stdout and session state. The reader and at most
+// one active generation run independently so cancellation and ping stay live.
+func serveImageMCP(ctx context.Context, input io.Reader, output io.Writer, generate func(context.Context, imageArgs) (string, error)) error {
+	session, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s := imageMCP{generate: generate, used: make(map[any]bool)}
+	scanner := bufio.NewScanner(input)
+	scanner.Buffer(make([]byte, 4096), 128<<10)
+	lines := make(chan []byte)
+	go func() {
+		defer close(lines)
+		// EOF means the client has left. Cancel a pending confirmation or
+		// HTTP request immediately, even when stdout is blocked.
+		defer cancel()
+		for scanner.Scan() {
+			select {
+			case lines <- bytes.Clone(scanner.Bytes()):
+			case <-session.Done():
+				return
+			}
+		}
+	}()
+
+	encoder := json.NewEncoder(output)
+	for {
+		var reply map[string]any
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case line, ok := <-lines:
+			if !ok {
+				return scanner.Err()
+			}
+			reply = s.handle(session, line)
+		case result := <-s.done:
+			if s.active != nil && session.Err() == nil {
+				reply = result
+			}
+			s.cancel()
+			s.active, s.cancel, s.done = nil, nil, nil
+		}
+		if reply != nil {
+			if err := encoder.Encode(reply); err != nil {
+				return err
+			}
+		}
+	}
+}

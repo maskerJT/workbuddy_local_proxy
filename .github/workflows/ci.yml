@@ -72,3 +72,28 @@ jobs:
           } finally {
             if (!$proxy.HasExited) { Stop-Process -InputObject $proxy -Force }
           }
+
+      - name: Verify Windows image connector discovery without a credential
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path .\workbuddy-local-proxy.exe).Path
+          $config = (& $exe -image-config | Out-String) | ConvertFrom-Json
+          $server = $config.mcpServers.'openai-images'
+          if ($server.type -ne 'stdio' -or $server.command -ne $exe -or $server.args.Count -ne 1 -or $server.args[0] -ne '-image-mcp' -or $server.env) {
+            throw 'Invalid or unexpected connector configuration'
+          }
+          $requests = @(
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"ci","version":"1"},"capabilities":{}}}'
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+            '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"openai_generate_image","arguments":{"prompt":""}}}'
+          )
+          $responses = @($requests | & $exe -image-mcp)
+          if ($LASTEXITCODE -ne 0 -or $responses.Count -ne 3) { throw 'Unexpected stdout or exit code' }
+          $hello = $responses[0] | ConvertFrom-Json
+          $list = $responses[1] | ConvertFrom-Json
+          $invalid = $responses[2] | ConvertFrom-Json
+          if ($hello.result.protocolVersion -ne '2025-06-18' -or $list.result.tools.Count -ne 1 -or $list.result.tools[0].name -ne 'openai_generate_image' -or $invalid.error.code -ne -32602) {
+            throw 'MCP discovery or validation failed'
+          }

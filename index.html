@@ -49,6 +49,14 @@ button:hover { background: #065f58 }
 ul { padding-left: 1.25em; margin: 21px 0; line-height: 1.85 }
 li::marker { color: #08776c }
 .note { padding-top: 16px; border-top: 1px solid #e2e9ee; font-size: 14px }
+.images { padding: 0 clamp(16px, 4vw, 30px); border-color: #b3dcd6 }
+.images details { margin: 0 }
+.images summary { padding: 17px 0; font-size: 17px; font-weight: 650 }
+.images ol { margin: 10px 0; padding-left: 1.5em }
+.images li + li { margin-top: 6px }
+.images p { margin: 0 0 14px }
+.images textarea { display: block; width: 100%; min-height: 5em; field-sizing: content; resize: vertical; padding: 10px 12px; font: inherit; color: inherit; background: #f6f9fb; border: 1px solid #d7e3ea; border-radius: 8px }
+.images button { margin: 10px 0 16px }
 footer { font-size: 13px; gap: 4px 12px }
 @media (max-width: 620px) {
   .route { align-items: stretch; flex-direction: column }
@@ -116,11 +124,26 @@ footer { font-size: 13px; gap: 4px 12px }
       <button data-for="model" aria-label="复制模型名">复制</button>
     </div>
     <ul>
-      <li>仅在 WorkBuddy 中填写 OpenAI API Key。代理会转发密钥，不保存密钥。</li>
+      <li>聊天用的 OpenAI API Key 仅在 WorkBuddy 中填写。聊天代理会转发密钥，不保存密钥。</li>
       <li>开启 <strong>OpenAI Responses API</strong>，关闭「自定义协议」。</li>
       <li>开启工具调用、图片输入和推理，将推理强度设为 <strong>Medium</strong>。</li>
     </ul>
     <p class="note">WorkBuddy 的「测试连接」会调用 OpenAI，消耗少量额度。保存后请新建对话，手动选择上面的模型，确认回复完整且任务结束时没有报错 10000。</p>
+  </section>
+  <section class="images" aria-label="可选生图工具">
+    <details>
+      <summary>用自己的 OpenAI API 生图 · 可选</summary>
+      <p>生图工具独立运行，无需改动聊天代理或 TUN。每次生成 1 张 PNG，会消耗 OpenAI API 额度。</p>
+      <ol>
+        <li>在 Windows 上将压缩包解压到固定目录，双击 <code>Setup-Images.cmd</code>。</li>
+        <li>只在本机向导的黑色窗口输入生图密钥。向导将密钥保存到当前用户的 Windows 凭据管理器，并把不含密钥的 MCP 配置复制到剪贴板。</li>
+        <li>打开 WorkBuddy「连接器 → 自定义连接器」，粘贴并保存这段 JSON。新建对话后再复制下方示例发送。</li>
+      </ol>
+      <p>调用 <code>openai_generate_image</code> 时会弹出本机确认窗口。<strong>若 WorkBuddy 提示使用内置 ImageGen 扣积分，请拒绝。</strong></p>
+      <textarea id="example" readonly rows="4" aria-label="生图示例指令" spellcheck="false">请只调用一次 openai_generate_image，生成一张水彩风格的雪山日出图。工具不可用或出错时请立即停止并告诉我原因，不使用内置生图，不自动重试。</textarea>
+      <button type="button" data-for="example">复制示例指令</button>
+      <p class="note">图片保存在用户主目录下的 <code>WorkBuddy Images</code> 文件夹。双击 <code>Remove-Images-Key.cmd</code> 只会删除生图凭据。</p>
+    </details>
   </section>
   <footer>
     <span>独立开源工具 · <span id="version">本机运行</span></span>
@@ -132,6 +155,7 @@ const el = id => document.getElementById(id);
 el('url').value = 'http://127.0.0.1:' + location.port + '/v1';
 for (const button of document.querySelectorAll('button[data-for]')) {
   const field = el(button.dataset.for);
+  const label = button.textContent;
   let timer;
   button.onclick = async () => {
     field.select();
@@ -142,7 +166,7 @@ for (const button of document.querySelectorAll('button[data-for]')) {
       button.textContent = '按 Ctrl+C';
     }
     clearTimeout(timer);
-    timer = setTimeout(() => { button.textContent = '复制'; }, 2000);
+    timer = setTimeout(() => { button.textContent = label; }, 2000);
   };
 }
 const issues = {

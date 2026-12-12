@@ -1,5 +1,26 @@
 WorkBuddy Local Proxy    |    Windows 快速上手
 
+两个功能可独立使用。聊天已正常？只做 A，保留原有 TUN 和代理即可。
+
+A. 用自己的 OpenAI API 生图（可选）
+   1. 解压到固定目录，双击 Setup-Images.cmd。在黑色窗口粘贴 Key，按回车。
+      输入不显示。密钥保存在当前用户 Windows 凭据管理器。无需启动第二个聊天代理。
+   2. 等向导提示已复制不含密钥的 JSON。进入 WorkBuddy → 连接器 → 自定义连接器，
+      粘贴 JSON 并保存、启用。若自动复制失败，请手动复制向导中显示的整段 JSON。
+      不要把密钥粘贴到连接器或聊天中。
+   3. 新建本地对话，启用 openai-images 连接器，发送下面这句话。
+
+   只调用一次 openai_generate_image，生成横版水彩雪山日出，返回路径。
+   如果工具不可用或出错就停止。不要自动重试或使用内置 ImageGen。
+
+   本机确认后，完整提示词将发往 OpenAI，每次生成一张 PNG，消耗 API 额度。
+   若出现 WorkBuddy 内置 ImageGen 的积分提示，请拒绝。其他工具可能单独计费。
+   取图时在资源管理器地址栏输入 %USERPROFILE%\WorkBuddy Images
+   移动目录后请重新运行向导，回车复用密钥并更新连接器。停用时在 WorkBuddy
+   删除连接器，双击 Remove-Images-Key.cmd，输入 Y 移除本地生图凭据。
+
+B. 聊天兼容代理（可选）
+
 1. 解压后双击 workbuddy-local-proxy.exe。无需管理员权限。
    浏览器会打开配置页。没看到页面？请访问 http://127.0.0.1:8765/
    确认控制台显示启动成功。窗口可以最小化，关闭它将停止代理。
@@ -29,7 +50,7 @@ WorkBuddy Local Proxy    |    Windows 快速上手
    测试成功但修正次数为 0 是正常的，请再用新对话检查真实任务。
 
 安全
-   代理只向 api.openai.com 转发，不保存密钥。若程序提示端口被占用，
+   聊天代理只向 api.openai.com 转发，不保存聊天密钥。若程序提示端口被占用，
    请先确认原代理仍在运行或改用其他端口，确认前不要发送任何请求。
    请勿在状态页或 GitHub Issue 输入密钥。首次使用前可核对发布页 SHA256SUMS.txt。
 

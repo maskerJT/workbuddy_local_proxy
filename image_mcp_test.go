@@ -1,0 +1,194 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const (
+	mcpInit  = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+	mcpReady = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
+	mcpPing  = `{"jsonrpc":"2.0","id":"ping","method":"ping"}`
+	mcpCall  = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"openai_generate_image","arguments":{"prompt":"secret prompt","shape":"portrait"}}}`
+)
+
+// Keep stdin open for the duration of a tool call, like a real MCP client.
+type imageClient struct {
+	in      *io.PipeWriter
+	replies *bufio.Scanner
+}
+
+func newImageClient(t *testing.T, generate func(context.Context, imageArgs) (string, error)) imageClient {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	stdin, in := io.Pipe()
+	out, stdout := io.Pipe()
+	done := make(chan error, 1)
+	context.AfterFunc(ctx, func() {
+		_ = stdin.Close()
+		_ = out.Close()
+	})
+	go func() {
+		err := serveImageMCP(ctx, stdin, stdout, generate)
+		_ = stdout.Close()
+		done <- err
+	}()
+	t.Cleanup(func() {
+		_ = in.Close()
+		defer cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-ctx.Done():
+			t.Error("MCP server did not exit on stdin EOF")
+		}
+	})
+	return imageClient{in, bufio.NewScanner(out)}
+}
+
+func (c imageClient) send(t *testing.T, message string) {
+	t.Helper()
+	if _, err := io.WriteString(c.in, message+"\n"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (c imageClient) expect(t *testing.T, checks ...string) {
+	t.Helper()
+	if !c.replies.Scan() {
+		t.Fatal("no MCP reply", c.replies.Err())
+	}
+	line := c.replies.Text()
+	if !json.Valid([]byte(line)) || !strings.Contains(line, `"jsonrpc":"2.0"`) || strings.Contains(line, "secret") {
+		t.Fatal("invalid or unsafe JSON-RPC output")
+	}
+	for _, check := range checks {
+		if !strings.Contains(line, check) {
+			t.Fatalf("expected %s in %s", check, line)
+		}
+	}
+}
+
+func (c imageClient) initialize(t *testing.T) {
+	t.Helper()
+	c.send(t, mcpInit)
+	c.expect(t, `"protocolVersion":"2025-11-25"`, `"tools":{}`)
+	c.send(t, mcpReady)
+}
+
+func TestImageMCPTool(t *testing.T) {
+	var calls atomic.Int32
+	c := newImageClient(t, func(_ context.Context, args imageArgs) (string, error) {
+		switch calls.Add(1) {
+		case 1:
+			if args != (imageArgs{Prompt: "secret prompt", Shape: "portrait"}) {
+				t.Error("wrong tool arguments")
+			}
+			return `C:\WorkBuddy Images\test.png`, nil
+		default:
+			return "", errors.New("用户未确认")
+		}
+	})
+	c.initialize(t)
+	c.send(t, `{"jsonrpc":"2.0","id":"list","method":"tools/list","params":{}}`)
+	c.expect(t, `"name":"openai_generate_image"`, `"additionalProperties":false`, `"required":["prompt"]`, `"enum":["square","landscape","portrait"]`)
+	c.send(t, mcpCall)
+	c.expect(t, `"id":2`, `"isError":false`, `"text":"C:\\WorkBuddy Images\\test.png"`)
+	c.send(t, mcpCall)
+	c.expect(t, `"code":-32600`)
+	// String ID "2" differs from integer 2; missing shape uses the default.
+	c.send(t, strings.Replace(strings.Replace(mcpCall, `"id":2`, `"id":"2"`, 1), `,"shape":"portrait"`, "", 1))
+	c.expect(t, `"id":"2"`, `"isError":true`, "用户未确认", "请勿自动重试")
+	if calls.Load() != 2 {
+		t.Fatal("unexpected retry")
+	}
+}
+
+func TestImageMCPRejectInvalidCalls(t *testing.T) {
+	var calls atomic.Int32
+	c := newImageClient(t, func(context.Context, imageArgs) (string, error) {
+		calls.Add(1)
+		return "", nil
+	})
+	c.send(t, mcpCall)
+	c.expect(t, `"code":-32002`)
+	c.send(t, strings.Replace(mcpInit, "2025-11-25", "2024-11-05", 1))
+	c.expect(t, `"protocolVersion":"2024-11-05"`)
+	c.send(t, mcpCall)
+	c.expect(t, `"code":-32002`)
+	c.send(t, mcpReady)
+	c.send(t, strings.Replace(mcpCall, `"id":2,`, "", 1))
+	c.send(t, mcpPing)
+	c.expect(t, `"id":"ping"`, `"result":{}`)
+	for _, bad := range []string{"null", "true", "{}", "[]", "2.5"} {
+		c.send(t, strings.Replace(mcpCall, `"id":2`, `"id":`+bad, 1))
+		c.expect(t, `"id":null`, `"code":-32600`)
+	}
+	for _, bad := range []string{
+		`"prompt":""`, `"prompt":"   "`, `"prompt":null`, `"prompt":"x\u0000"`, `"prompt":42`,
+		`"Prompt":"x"`, `"prompt":"x","prompt":"y"`, `"prompt":"` + strings.Repeat("图", maxImagePrompt+1) + `"`,
+		`"prompt":"x","shape":"wide"`, `"prompt":"x","shape":""`, `"prompt":"x","shape":null`,
+		`"prompt":"x","path":"../../secret.png"`, `"prompt":"x","n":5`, `"prompt":"x","model":"secret"`,
+	} {
+		c.send(t, strings.Replace(mcpCall, `"prompt":"secret prompt","shape":"portrait"`, bad, 1))
+		c.expect(t, `"code":-32602`)
+	}
+	c.send(t, strings.Replace(mcpCall, imageToolName, "secret_tool", 1))
+	c.expect(t, `"code":-32602`)
+	c.send(t, mcpCall+"{}")
+	c.expect(t, `"code":-32700`)
+	if calls.Load() != 0 {
+		t.Fatal("invalid call triggered image generation")
+	}
+}
+
+func TestImageMCPCancelAndDisconnect(t *testing.T) {
+	for _, action := range []string{"cancel", "disconnect"} {
+		t.Run(action, func(t *testing.T) {
+			started, stopped := make(chan struct{}, 1), make(chan struct{}, 1)
+			var calls atomic.Int32
+			c := newImageClient(t, func(ctx context.Context, _ imageArgs) (string, error) {
+				calls.Add(1)
+				started <- struct{}{}
+				<-ctx.Done()
+				stopped <- struct{}{}
+				return "secret-late-result", nil
+			})
+			c.initialize(t)
+			c.send(t, mcpCall)
+			select {
+			case <-started:
+			case <-time.After(time.Second):
+				t.Fatal("worker did not start")
+			}
+			c.send(t, strings.Replace(mcpCall, `"id":2`, `"id":3`, 1))
+			c.expect(t, `"id":3`, `"isError":true`, "本次请求未执行")
+			if action == "disconnect" {
+				_ = c.in.Close()
+			} else {
+				c.send(t, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}`)
+			}
+			select {
+			case <-stopped:
+			case <-time.After(time.Second):
+				t.Fatal("worker did not receive cancellation")
+			}
+			if action == "cancel" {
+				c.send(t, mcpPing)
+				c.expect(t, `"id":"ping"`)
+			}
+			if calls.Load() != 1 {
+				t.Fatal("overlap triggered a second call")
+			}
+		})
+	}
+}

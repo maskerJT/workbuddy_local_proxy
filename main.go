@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "v0.1.2"
+const version = "v0.2.0"
 
 func main() {
 	prepareConsole()
@@ -28,7 +28,31 @@ func main() {
 	useProxy := flag.Bool("use-proxy", false, "尝试使用 Windows 配置的本机 HTTP 代理端口，或手动输入")
 	noBrowser := flag.Bool("no-browser", false, "只启动代理，不打开浏览器")
 	printVersion := flag.Bool("version", false, "显示版本")
+	imageServer := flag.Bool("image-mcp", false, "以 stdio MCP 模式启动独立的 OpenAI 生图工具")
+	imageSetup := flag.Bool("setup-images", false, "配置当前 Windows 用户的生图密钥并复制 MCP 配置")
+	imageJSON := flag.Bool("image-config", false, "仅输出不含密钥的 MCP 配置")
+	imageRemove := flag.Bool("remove-images-key", false, "移除当前用户的生图凭据")
 	flag.Parse()
+	var mode string
+	for name, enabled := range map[string]bool{"serve": *imageServer, "setup": *imageSetup, "config": *imageJSON, "remove": *imageRemove} {
+		if !enabled {
+			continue
+		}
+		if mode != "" || *useProxy || *check || *printVersion || *noBrowser || *port != 8765 || flag.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "请单独使用一项生图命令。可用 -proxy-port 指定本机网络端口。")
+			os.Exit(2)
+		}
+		mode = name
+	}
+	if mode != "" {
+		if err := imageCommand(mode, *proxyPort); err != nil {
+			if mode != "serve" {
+				fmt.Fprintln(os.Stderr, err)
+			}
+			os.Exit(1)
+		}
+		return
+	}
 	fmt.Println("WorkBuddy Local Proxy", version)
 	if *printVersion {
 		return
@@ -82,7 +106,7 @@ func main() {
 	} else {
 		fmt.Println("网络线路 · 直连（跟随系统路由）。遇到 502 请先在状态页检测网络。")
 	}
-	fmt.Println("仅供本机使用。请只在 WorkBuddy 中输入 OpenAI API Key。")
+	fmt.Println("仅供本机使用。聊天密钥只填在 WorkBuddy 中，生图使用独立向导。")
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	done := make(chan error, 1)
