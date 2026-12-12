@@ -7,11 +7,11 @@
 
 [**下载 Windows x64 版（大多数 Intel / AMD 电脑）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/workbuddy-local-proxy-windows-amd64.zip) · [Windows ARM64 版（骁龙等 ARM 电脑）](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/workbuddy-local-proxy-windows-arm64.zip) · [版本说明和校验值](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest)
 
-单文件运行，中文配置页，免安装，无需管理员权限、Python 或 Node.js。独立社区项目，采用 MIT 许可，与腾讯和 OpenAI 无隶属关系。
+解压即用，中文配置页，免安装，无需管理员权限、Python 或 Node.js。独立社区项目，采用 MIT 许可，与腾讯和 OpenAI 无隶属关系。
 
 ## 三步开始
 
-1. **在运行 WorkBuddy 的同一台电脑上**解压 ZIP，双击 `workbuddy-local-proxy.exe`。程序先离线自检，再打开[本机状态页](http://127.0.0.1:8765/)。最小化控制台窗口即可，网页可以关闭。程序没有设置开机自启。
+1. **在运行 WorkBuddy 的同一台电脑上**解压 ZIP，双击 `workbuddy-local-proxy.exe`。程序先离线自检，再打开[本机状态页](http://127.0.0.1:8765/)。最小化控制台窗口即可，网页可以关闭。首次使用可点 **检测网络（无需密钥）**。显示无法连接或 502 时，请看下方网络排查。
 2. **复制地址**。进入 WorkBuddy → 设置 → 模型。如果已经在使用 OpenAI Responses API 且关闭了自定义协议，只需把原来的 `https://api.openai.com/v1` 改为 `http://127.0.0.1:8765/v1`。首次添加见下表。
 3. **验证完整对话**。保存后新建任务，手动选中自定义模型，发送“只回复 23 加 19 的结果，不用工具”。确认状态页转发次数增加、得到 42，且任务结束时没有再弹 10000。真实调用会使用 OpenAI API 额度。
 
@@ -33,6 +33,17 @@
 - **停止或卸载**时，先将 WorkBuddy 地址改回原值，再按 Ctrl+C 或关闭代理窗口，最后删除解压目录即可。下次使用本地地址前先启动代理。
 - 如果 Windows 提示发布者未知，发行包未做代码签名。可以先核对 SHA-256 或从源码构建。请保留系统安全防护。
 
+## 遇到 502 或「无法连接 OpenAI」
+
+转发次数增加表示 WorkBuddy 已经连到本程序。状态页的 **检测网络（无需密钥）** 只向 `https://api.openai.com/v1/models` 发送一次不带密钥、对话和账号信息的 GET 请求，不调用模型，不改变转发统计。显示「已到达 OpenAI 认证入口」说明本次网络检测通过。无密钥检测出现 401 属正常情况，正式对话的 401 仍要排查密钥。
+
+1. 先开启平时使用的网络软件。双击 `workbuddy-local-proxy.exe` 默认直连，遵循系统路由。如果 VPN 覆盖此程序，直接检测即可。
+2. **直连失败，且网络软件提供本机 HTTP 或混合端口** 时，关闭旧的黑色窗口，双击同目录的 **`Start-with-proxy.cmd`**。如果检测到 Windows 设置中的本机代理，核对端口后按回车。否则查看你信任的软件中 HTTP 或 Mixed 端口，输入数字后按回车。这里不要填 API Key 或 WorkBuddy 使用的 8765。
+3. 刷新页面，确认「当前线路」显示正确的本机代理端口，再点 **检测网络**。通过后保持窗口运行，WorkBuddy 里的地址、密钥不变，新建任务测试。以后走此线路时仍使用该脚本启动。
+4. 如果只有全局 VPN、没有本机 HTTP 端口，请继续用 EXE，查看 VPN 是否允许该程序访问 `api.openai.com`。如遇证书错误，请核对系统时间和网络，不要关闭证书验证。
+
+只有主动使用代理启动方式时才会读取当前用户的 Windows 手动代理设置，程序不修改系统设置。仅支持 `127.0.0.1` 上无需额外认证的 HTTP 代理（支持 HTTPS CONNECT），不扫描端口、不读取环境代理、不支持纯 SOCKS、远程代理或 PAC 脚本。目标始终是 OpenAI 官方 HTTPS 接口。代理连接失败不会自动回退直连。请仅使用可信的网络软件。
+
 ## 看懂状态页
 
 状态页每 3 秒更新。转发次数含尝试转发的连接测试，修正次数按被改写的正式响应或流式事件累计，重启清零。启动自检不访问网络，不验证密钥或账户权限。
@@ -43,7 +54,6 @@
 
 部分 WorkBuddy 版本会用 Chat Completions 格式测试连接，即使实际任务已选 Responses API。自 v0.1.1 起，代理对固定的单条 `Reply with OK.`、上限 1 token 的测试请求做专门转换。每点击一次会向所选模型发起一次真实的 Responses 请求，设置 `store: false`，最多 128 个输出 token（包含推理），会消耗 API 额度。只在收到已完成且有文本的真实响应时返回成功，并保留上游 HTTP 错误。该测试不会触发缓存明细修正计数。正式对话仍须开启 Responses API。
 
-
 | 现象 | 先做什么 |
 | --- | --- |
 | 没弹出浏览器 | 检查控制台显示启动成功，再打开 http://127.0.0.1:8765/ |
@@ -52,7 +62,8 @@
 | 连接测试报错 | 连接测试和正式请求可能不同。用新任务核验，并查看状态页提示。程序不会伪造成功响应 |
 | 路径错误或提示 Chat Completions | 检查 Responses 开关及自动补全，确保路径以单个 `/v1/responses` 结束 |
 | 401 / 403 | 核对密钥、项目及模型权限。本工具也会拒绝来自浏览器网页的 API 调用及 Host 不匹配的请求 |
-| 429 / 502 | 分别检查额度与速率限制，或电脑能否直连 `api.openai.com`、TLS 验证是否通过。程序不读取系统或环境代理 |
+| 429 | 请检查额度或速率限制 |
+| 502 | 先看数字下方的提示，再点「检测网络」。若为上游返回 502，检查服务状态。若为网络连接失败，按上方 502 指引排查 |
 | 200 但修正为 0 | 这次可能没有嵌套字段。若任务已完成，无需额外处理。HTTP 200 不能保证所有流式事件均成功 |
 | 仍有 10000 | 检查是否选对模型，查看 WorkBuddy 的具体错误路径。请勿公开完整日志、请求体、账户资料或密钥 |
 
@@ -93,7 +104,7 @@ WorkBuddy → 127.0.0.1:8765 → https://api.openai.com
 .\workbuddy-local-proxy.exe -port 18765 -no-browser
 ```
 
-换端口后，WorkBuddy 地址同步改为 `http://127.0.0.1:18765/v1`。状态接口为 `GET /healthz`，只返回版本、统计和最近的状态码/问题类别。
+换端口后，WorkBuddy 地址同步改为 `http://127.0.0.1:18765/v1`。状态接口为 `GET /healthz`，只返回版本、本机代理端口、统计和最近的状态码/问题类别。命令行也可用 `-use-proxy` 交互选择，或用 `-proxy-port` 明确指定本机 HTTP 代理的端口号。
 
 源码使用 Go 1.25+ 标准库。可在 Windows、macOS 或 Linux 运行。
 

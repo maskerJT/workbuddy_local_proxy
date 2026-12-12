@@ -26,6 +26,16 @@ dt { font-size: 14px; color: #c4d8df }
 dd { font: 600 clamp(20px, 5.8vw, 32px)/1.3 ui-monospace, Consolas, monospace; margin-top: 6px; overflow-wrap: anywhere }
 #patched { color: #73ecd0 }
 #hint { padding: 14px clamp(16px, 4vw, 30px); font-size: 14px }
+.network { border-top: 1px solid #e2e9ee; padding: 16px clamp(16px, 4vw, 30px); font-size: 14px }
+.route { display: flex; justify-content: space-between; align-items: center; gap: 12px }
+.route strong { font-size: 15px }
+#diagnose { flex-shrink: 0; color: #065f58; background: #e5f6f1 }
+#diagnose:hover { background: #ccf0e6 }
+#diagnose:disabled { opacity: .65; cursor: wait }
+#result:not(:empty), details, details p { margin-top: 8px }
+#result.ok { color: #047968 }
+summary { color: #065f58; cursor: pointer }
+code { overflow-wrap: anywhere }
 .tip { background: #e5f6f1; border-radius: 10px; padding: 11px 14px; margin: 12px 0; color: #07584d }
 .config { padding: clamp(16px, 4vw, 30px) }
 p, footer { color: #526776 }
@@ -41,6 +51,7 @@ li::marker { color: #08776c }
 .note { padding-top: 16px; border-top: 1px solid #e2e9ee; font-size: 14px }
 footer { font-size: 13px; gap: 4px 12px }
 @media (max-width: 620px) {
+  .route { align-items: stretch; flex-direction: column }
   .field { flex-wrap: wrap }
   label { width: 100% }
   input { padding: 0 7px; font-size: clamp(12px, 3.4vw, 15px) }
@@ -73,6 +84,21 @@ footer { font-size: 13px; gap: 4px 12px }
       <div><dt>最近 HTTP 状态</dt><dd id="status">—</dd></div>
     </dl>
     <p id="hint" role="status">正在检查本机代理…</p>
+    <div class="network">
+      <div class="route">
+        <div>
+          <strong>当前线路 · <span id="route">读取中</span></strong>
+          <p id="routeNote"></p>
+        </div>
+        <button id="diagnose" disabled>检测网络（无需密钥）</button>
+      </div>
+      <p id="result" role="status"></p>
+      <details id="guide">
+        <summary>直连失败时，如何使用本机代理？</summary>
+        <p>若你的代理软件提供 HTTP 或混合端口，请先关闭黑色窗口，再双击同目录的 <code>Start-with-proxy.cmd</code>。</p>
+        <p>脚本会识别 Windows 中手动设置的本机代理，也可按提示输入端口。只使用你信任的代理软件提供的端口，不要填 8765。重启后再次检测网络。</p>
+      </details>
+    </div>
   </section>
   <section class="config">
     <h2>连接 WorkBuddy</h2>
@@ -125,7 +151,14 @@ const issues = {
   probe: 'OpenAI 返回异常或未生成完整文本。请检查模型设置，再用新对话验证。',
   auth: '请检查 WorkBuddy 中是否已正确填写 OpenAI API Key。',
   upstream: 'OpenAI 返回异常状态。请核对项目权限、模型和可用额度。',
-  network: '无法连接 OpenAI。请确认当前网络能直连 api.openai.com，本工具不读取系统代理。',
+  network: '无法连接 api.openai.com。请检查网络和当前线路。',
+  network_dns: '域名解析失败。请检查网络连接和 DNS 设置。',
+  network_timeout: '连接超时。请检查当前线路能否访问 api.openai.com。',
+  network_tls: 'TLS 验证或握手失败。请检查系统时间和证书，保留安全防护。',
+  network_refused: '连接被拒绝。如使用本机代理，请确认软件正在运行且端口正确。',
+  network_reset: '连接中断。请检查网络稳定性和代理软件状态。',
+  network_canceled: '请求已取消。请稍后重新检测。',
+  network_proxy: '本机代理未能建立 HTTPS 隧道。请核对代理软件的 HTTP 或混合端口和访问规则。',
   stream: '流式响应中断。请检查网络和客户端连接状态。',
   size: '数据超出处理上限。请减少附件或缩短上下文后重试。',
   format: '数据格式异常。请检查客户端的接口地址和协议选项。',
@@ -142,7 +175,7 @@ function describe(data) {
   if (issue === 'upstream' && status === 401) return prefix + 'OpenAI 未接受密钥。请在 WorkBuddy 里更新 API Key，不要把密钥发给他人。';
   if (issue === 'upstream' && status === 429) return prefix + '已达到频率或额度限制。查看 WorkBuddy 中的具体错误，核对 OpenAI 组织的限额和余额。';
   if (issue) return prefix + (issues[issue] || '请检查代理配置。');
-  if (!data.requests) return '等待 WorkBuddy 请求。离线自检仅验证本机处理逻辑，未调用 OpenAI。';
+  if (!data.requests) return '等待 WorkBuddy 请求。首次使用可先检测网络，检测不消耗模型额度。';
   if (!status) return prefix + '正在等待回复结束…';
   if (kind === 'probe' && status === 200) return '连接测试已通过。请保存配置并新建对话，确认实际任务能正常结束。';
   if (kind === 'models') return '已获取模型列表。请选择模型并新建对话，验证实际回复。';
@@ -157,10 +190,67 @@ function show(data) {
   el('patched').textContent = data?.patched ?? '—';
   el('status').textContent = data?.last_status || '—';
   el('version').textContent = data?.version || '本机运行';
+  showRoute(data);
   const hint = el('hint');
   hint.classList.toggle('warning', !data || !!data.last_issue);
   hint.textContent = describe(data);
 }
+const check = el('diagnose');
+const result = el('result');
+let online = false, checking = false, previousIssue = '';
+function showRoute(data) {
+  const port = data?.proxy_port;
+  online = Number.isInteger(port);
+  check.disabled = !online || checking;
+  el('route').textContent = !online ? '未知' : port ? '本机代理 127.0.0.1:' + port : '直连';
+  el('routeNote').textContent = !online ? '等待本机代理提供线路信息。'
+    : port ? '通过本机 HTTP 代理连接 api.openai.com。'
+    : '遵循系统路由（含全局 VPN），不读取系统 HTTP 代理。';
+  const issue = data?.last_issue || '';
+  if (port === 0 && issue !== previousIssue && issue.startsWith('network')) el('guide').open = true;
+  previousIssue = issue;
+}
+check.onclick = async () => {
+  if (checking || !online) return;
+  checking = check.disabled = true;
+  const route = el('route').textContent;
+  result.className = '';
+  result.textContent = '正在检测 ' + route + '，不发送密钥…';
+  try {
+    const res = await fetch('/diagnose', {
+      method: 'POST', headers: {'X-WorkBuddy-Diagnostic': '1'}, credentials: 'omit',
+      // Keep the same-origin POST's Origin header despite the page's no-referrer policy.
+      referrerPolicy: 'same-origin',
+      mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(13000)
+    });
+    result.className = 'warning';
+    if (res.status === 429) {
+      result.textContent = '检测繁忙，请稍后再试。';
+      return;
+    }
+    if (!res.ok) {
+      result.textContent = '本机检测请求失败（HTTP ' + res.status + '），请刷新页面后重试。';
+      return;
+    }
+    const {status, issue} = await res.json();
+    const prefix = '上次检测 · ' + route + ' · ';
+    if (issue === 'reachable' && status === 401) {
+      result.className = 'ok';
+      result.textContent = prefix + '已到达 OpenAI 认证入口。未带密钥时返回 401 属正常现象，请在 WorkBuddy 中验证实际对话。';
+    } else if (issue === 'unexpected') {
+      result.textContent = prefix + '收到 HTTP ' + status + '，暂时无法确认 OpenAI 认证入口是否可达。';
+    } else {
+      result.textContent = prefix + (issues[issue] || '暂时无法确认网络状态，请稍后重试。');
+      if (route === '直连') el('guide').open = true;
+    }
+  } catch (err) {
+    result.className = 'warning';
+    result.textContent = err.name === 'TimeoutError' ? issues.network_timeout : '未能完成检测。请确认黑色窗口仍在运行。';
+  } finally {
+    checking = false;
+    check.disabled = !online;
+  }
+};
 async function refresh() {
   try {
     const res = await fetch('/healthz', {cache: 'no-store', signal: AbortSignal.timeout(2700)});

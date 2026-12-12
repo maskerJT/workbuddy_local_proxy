@@ -16,3 +16,5 @@ func openPage(page string) {
 	}
 	_ = exec.Command(command, page).Run()
 }
+
+func systemProxyPort() int { return 0 }

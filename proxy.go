@@ -32,20 +32,22 @@ type status struct {
 	LastIssue  string `json:"last_issue"`
 	LastKind   string `json:"last_kind"`
 	Probes     int    `json:"probes"`
+	ProxyPort  int    `json:"proxy_port"`
 }
 
 type proxy struct {
-	host      string
-	transport http.RoundTripper
-	slots     chan struct{}
-	mu        sync.Mutex
-	stats     status
+	host       string
+	transport  http.RoundTripper
+	slots      chan struct{}
+	diagnostic chan struct{}
+	mu         sync.Mutex
+	stats      status
 }
 
 func newProxy(host string, transport http.RoundTripper) *proxy {
 	return &proxy{
 		host: host, transport: transport, slots: make(chan struct{}, 8),
-		stats: status{Version: version},
+		stats: status{Version: version}, diagnostic: make(chan struct{}, 1),
 	}
 }
 
@@ -84,6 +86,10 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Host != p.host || r.URL.IsAbs() || r.URL.RawPath != "" || r.URL.RawQuery != "" ||
 		(r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+p.host) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	if r.URL.Path == "/diagnose" {
+		p.diagnose(w, r)
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -197,7 +203,7 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &tooBig) {
 			p.fail(w, kind, 413, "size", "Request exceeds 96 MiB.")
 		} else {
-			p.fail(w, kind, 502, "network", "Cannot reach api.openai.com. Check connectivity and TLS.")
+			p.fail(w, kind, 502, networkIssue(err), "Cannot reach api.openai.com. Check local network diagnostics.")
 		}
 		return
 	}
@@ -248,7 +254,7 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "application/json":
 		body, err := io.ReadAll(io.LimitReader(res.Body, maxJSONSize+1))
 		if err != nil {
-			p.fail(w, kind, 502, "network", "Upstream response was interrupted.")
+			p.fail(w, kind, 502, networkIssue(err), "Upstream response was interrupted.")
 			return
 		}
 		if len(body) > maxJSONSize {
