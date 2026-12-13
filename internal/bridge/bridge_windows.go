@@ -18,6 +18,11 @@ import (
 
 const gui = "WorkBuddy Proxy.exe"
 
+// AppName accepts only our installed filename and the two portable releases.
+func AppName(base string) bool {
+	return strings.EqualFold(base, gui) || strings.EqualFold(base, "WorkBuddy-Proxy-x64.exe") || strings.EqualFold(base, "WorkBuddy-Proxy-arm64.exe")
+}
+
 type endpoint struct{ name, sid, dir string }
 
 func localEndpoint() (endpoint, error) {
@@ -88,7 +93,11 @@ func Listen(ctx context.Context, generate generator) (io.Closer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ep.listen(ctx, generate, gui, "workbuddy-local-proxy.exe", "wbproxy.exe")
+	exe, err := os.Executable()
+	if err != nil || !AppName(filepath.Base(exe)) {
+		return nil, errPeer
+	}
+	return ep.listen(ctx, generate, filepath.Base(exe), "workbuddy-local-proxy.exe", "wbproxy.exe")
 }
 
 func (e endpoint) listen(ctx context.Context, generate generator, clients ...string) (io.Closer, error) {
@@ -133,7 +142,11 @@ func Generate(ctx context.Context, prompt, shape string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return ep.generate(ctx, request{prompt, shape}, gui)
+	server := gui
+	if exe, err := os.Executable(); err == nil && AppName(filepath.Base(exe)) {
+		server = filepath.Base(exe)
+	}
+	return ep.generate(ctx, request{prompt, shape}, server)
 }
 
 func (e endpoint) generate(ctx context.Context, r request, serverName string) (string, error) {

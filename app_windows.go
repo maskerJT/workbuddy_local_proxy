@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	_ "workbuddy_local_proxy/internal/appicon"
@@ -23,7 +22,10 @@ const (
 	windowClass = "WorkBuddyLocalProxy.Desktop"
 	endpoint    = "http://127.0.0.1:8765/v1"
 	model       = "gpt-6.2-sol"
-	launchID    = 101 + iota
+)
+
+const (
+	launchID = 101 + iota
 	addressID
 	modelID
 	connectID
@@ -58,7 +60,7 @@ func runDesktop() {
 	}
 	home, _ := os.UserHomeDir()
 	exe, _ := os.Executable()
-	if !strings.EqualFold(filepath.Base(exe), appTitle+".exe") {
+	if !bridge.AppName(filepath.Base(exe)) {
 		alert(0, "请保留程序名 WorkBuddy Proxy.exe，以便生图连接器验证本机应用。")
 		return
 	}
@@ -77,6 +79,8 @@ func runDesktop() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a := &desktop{ctx: ctx, home: home, exe: exe, running: true, checks: make(chan string, 1), stopped: make(chan struct{})}
+	a.session.Share(true)
+	defer a.session.Share(false)
 	imagesPipe, err := bridge.Listen(ctx, func(ctx context.Context, prompt, shape string) (string, error) {
 		path, err := a.session.Generate(ctx, prompt, shape)
 		return path, bridge.SafeError(err)
@@ -86,8 +90,6 @@ func runDesktop() {
 		return
 	}
 	defer imagesPipe.Close()
-	a.session.Share(true)
-	defer a.session.Share(false)
 	tr := upstream.Transport(0)
 	defer tr.CloseIdleConnections()
 	a.proxy = chat.NewDesktop("127.0.0.1:8765", tr, 0, a.session.Begin)
@@ -106,7 +108,7 @@ func runDesktop() {
 
 func (a *desktop) inspect() connector.State {
 	state := connector.Inspect(a.home, a.exe, 0)
-	if state == connector.Conflict {
+	if state == connector.Conflict && filepath.Base(a.exe) == appTitle+".exe" {
 		// Earlier versions registered the console build from this directory.
 		for _, name := range []string{"workbuddy-local-proxy.exe", "wbproxy.exe"} {
 			if connector.Inspect(a.home, filepath.Join(filepath.Dir(a.exe), name), 0) == connector.Ready {

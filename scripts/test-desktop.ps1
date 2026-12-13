@@ -3,6 +3,9 @@
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Desktop smoke test needs an isolated runner' }
 $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path -LiteralPath '.\WorkBuddy Proxy.exe').Path
+if ($env:DESKTOP_TEST_VARIANT -eq 'portable') {
+  $exe = (Copy-Item -LiteralPath $exe -Destination '.\WorkBuddy-Proxy-x64.exe' -PassThru).FullName
+}
 $profileDir = Join-Path $env:RUNNER_TEMP ('desktop-' + [guid]::NewGuid())
 $settings = Join-Path $profileDir '.workbuddy'
 [void][IO.Directory]::CreateDirectory($settings)
@@ -10,6 +13,10 @@ $mcpFile = Join-Path $settings 'mcp.json'
 @{mcpServers=@{'openai-images'=@{type='stdio';command=$exe;args=@('-image-mcp')}}} |
   ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $mcpFile -Encoding utf8NoBOM
 $initial = (Get-FileHash -LiteralPath $mcpFile).Hash
+$client = Join-Path $profileDir 'Programs\WorkBuddy\WorkBuddy.exe'
+[void][IO.Directory]::CreateDirectory((Split-Path $client))
+go build -ldflags="-H=windowsgui" -o "$client" ./scripts/testdata/workbuddy.go
+if ($LASTEXITCODE -ne 0) { throw 'Client fixture build failed' }
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
 using System;
@@ -64,6 +71,11 @@ try {
   [uint32]$owner = 0
   [void][DesktopTest]::GetWindowThreadProcessId($hwnd,[ref]$owner)
   if ($owner -ne $gui.Id) { throw 'Missing desktop window' }
+  $limit = (Get-Date).AddSeconds(6)
+  while (!(Test-Path -LiteralPath (Join-Path $profileDir 'client-started'))) {
+    if ((Get-Date) -gt $limit) { throw 'Client did not start automatically' }
+    Start-Sleep -Milliseconds 100
+  }
   $health = Invoke-RestMethod 'http://127.0.0.1:8765/healthz' -NoProxy -TimeoutSec 4
   if (!$health.version -or $health.requests -ne 0) { throw 'Desktop chat did not start cleanly' }
   $second = Start-TestApp $false
@@ -83,6 +95,16 @@ try {
     }
     Start-Sleep -Milliseconds 1600
     Capture-Window $hwnd
+    # Exercise the native clipboard and ensure the toggle revokes reuse.
+    $copy = [DesktopTest]::GetDlgItem($hwnd,102)
+    $toggle = [DesktopTest]::GetDlgItem($hwnd,106)
+    if (!$copy -or !$toggle) { throw 'Native controls missing' }
+    [void][DesktopTest]::PostMessage($copy,245,0,0)
+    Start-Sleep -Milliseconds 500
+    if ((Get-Clipboard -Raw) -ne 'http://127.0.0.1:8765/v1') { throw 'Copy endpoint failed' }
+    [void][DesktopTest]::PostMessage($toggle,245,0,0)
+    Start-Sleep -Milliseconds 500
+    [void][DesktopTest]::PostMessage($toggle,245,0,0)
     $proc.StandardInput.Close()
     if (!$proc.WaitForExit(5000)) { throw 'MCP process did not exit' }
   } finally { if (!$proc.HasExited) { $proc.Kill() } }

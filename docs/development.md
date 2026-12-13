@@ -1,20 +1,27 @@
 # 开发和发布
 
-运行时只使用 Go 标准库。聊天可运行于 Windows、macOS 和 Linux。生图向导使用 Windows 凭据管理器和本机确认窗口。
+v0.4.0 的 Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更新版本，依赖 `github.com/Microsoft/go-winio` 和 `golang.org/x/sys`，版本由 `go.mod` 和 `go.sum` 固定。用户运行发布包无需安装 Go 或额外运行时。macOS 和 Linux 可使用命令行聊天代理。
 
-| 目录 | 职责 |
+| 位置 | 职责 |
 | --- | --- |
-| 项目根目录 | 解析新旧命令，选择运行方式，管理本地 HTTP 服务的启动与退出 |
-| `internal/chat` | 处理本机路由，检查模型请求，转发并修正 JSON 和 SSE，提供本机状态页 |
-| `internal/images` | 实现 MCP 标准输入输出、生图确认、凭据管理和 PNG 保存 |
-| `internal/upstream` | 定义 OpenAI 地址、直连和 HTTP 代理行为、安全的错误类别 |
-| `internal/buildinfo` | 统一程序、状态页、MCP 和用户代理标头的版本号 |
+| 项目根目录、`internal/appicon` | 桌面窗口、图标、命令行解析、本机服务生命周期、尝试打开 WorkBuddy |
+| `internal/chat` | 检查请求、转发、修正 JSON 和 SSE，提供统计与可选状态页 |
+| `internal/connector` | 检查用户级 MCP 配置，用户同意后仅补充缺失的 `openai-images` |
+| `internal/bridge` | Windows 本机命名管道，核对两端进程用户和程序路径，传递生图请求与结果 |
+| `internal/images` | MCP stdio、握手状态、会话密钥、独立凭据、生图确认及 PNG 保存 |
+| `internal/upstream`、`internal/buildinfo` | 官方上游地址、网络策略、脱敏错误类别及版本号 |
 
-两个模式各自建立网络连接。聊天密钥来自 WorkBuddy 请求，生图密钥来自当前 Windows 用户的独立凭据。生图不占用 8765，不经过聊天服务。MCP 进程只在标准输出写 JSON-RPC 消息。
+## 进程和密钥边界
+
+`WorkBuddy Proxy.exe` 无参数启动时打开桌面窗口，监听 `127.0.0.1:8765` 和本机命名管道。WorkBuddy 另行以 `-image-mcp` 启动 stdio 子进程。子进程仅向标准输出写 JSON-RPC 消息，收到 `initialize` 和有效的 `notifications/initialized` 后持有 Windows 命名事件，直到会话退出。事件按安装目录及代理端口隔离，只表示握手状态，不参与授权。
+
+- 桌面版每次启动默认开启本次复用。仅普通 `POST /v1/responses` 在同一次启用期间收到上游 HTTP 200 的 JSON 或 SSE 响应头后，才暂存符合条件的密钥。跳过连接测试、错误响应及带有 `OpenAI-Organization` 或 `OpenAI-Project` 的请求。关闭复用、退出或遇到不同的有效密钥会清空会话密钥，换密钥时暂停复用。命令行聊天入口不启用此功能。
+- 默认连接器经命名管道传递提示词和画幅，由桌面主进程确认并提交生图请求。管道不传密钥，聊天 HTTP 端口不提供生图路由。桌面连接器需要主程序运行。旧命令行连接器在桌面应用未运行时可独立工作，显式指定 `--proxy-port` 时始终使用独立凭据。
+- 用户选择独立模式时，可通过 `wbproxy images` 将生图凭据保存到 Windows 凭据管理器。两种方式均须逐次确认，详见[生图说明](images.md)。
 
 ## 本地验证
 
-在 Go 1.25 或更新版本中运行以下命令。测试使用模拟数据和回环服务，离线自检仅在内存中处理模拟输入。
+在仓库根目录验证控制台版。测试使用模拟数据和本地服务，离线自检不读取凭据或调用 OpenAI。
 
 ```sh
 go vet ./...
@@ -23,12 +30,20 @@ go build -trimpath -buildvcs=false -o workbuddy-local-proxy.exe .
 ./workbuddy-local-proxy.exe check
 ```
 
-macOS 或 Linux 可再运行 `go test -race ./...`。Windows CI 还会启动 EXE，分别验证命令行、原始启动参数、HTTP 状态页和 MCP 工具发现。提交问题时请提供版本、复现步骤和脱敏状态码，不要提供 API Key、真实会话或完整配置文件。
+在 Windows PowerShell 中编译桌面版。请保留文件名，命名管道会校验可执行文件路径。
+
+```powershell
+go build -trimpath -buildvcs=false -ldflags '-H=windowsgui -X main.desktopBuild=1' -o 'WorkBuddy Proxy.exe' .
+```
+
+macOS 或 Linux 可再运行 `go test -race ./...`。Windows 上请分别核验桌面入口、原命令行参数、HTTP 状态页、MCP 握手与断开，以及关闭复用后的状态。提交问题时请提供版本、复现步骤和脱敏状态码，勿附 API Key、真实会话或完整配置文件。
+
+运行 `go generate ./internal/appicon` 可重新生成两种架构的 Windows 图标与应用清单资源。
 
 ## 发布 Windows 包
 
-1. 更新 `internal/buildinfo/version.go`。使用 macOS 或 Linux 的 Go、zip 和 shasum 或 sha256sum。
-2. 运行 `sh scripts/release.sh` 仅生成两个架构的 ZIP 和 SHA256SUMS.txt。准备发布时运行 `sh scripts/release.sh --pin-installer`，同步更新 PowerShell 安装器中的版本和校验值。校验值对应本次产物，请原样上传。
+1. 更新 `internal/buildinfo/version.go`。在 macOS 或 Linux 上准备 Go、zip 和 shasum 或 sha256sum。
+2. 运行 `sh scripts/release.sh` 生成两个架构的单文件 GUI、ZIP 和 SHA256SUMS.txt。准备发布时运行 `sh scripts/release.sh --pin-installer`，同步更新 PowerShell 安装器中的版本和校验值。校验值对应本次产物，请原样上传。两个 ZIP 均包含桌面版和原控制台版。
 3. 在发布分支运行 CI，核对上传的 ZIP 摘要。安装脚本使用固定标签，须确保对应下载链接已可用。可先发布预发行版，并从对应分支手动运行 Windows installer 工作流。
 4. 确认安装、旧版升级、MCP 发现和卸载测试通过后，再更新 main 分支与最新版。保持 `workbuddy-local-proxy.exe` 路径和 `-image-mcp` 参数，以兼容现有连接器。
 
@@ -57,5 +72,5 @@ WorkBuddy → 127.0.0.1:8765 → https://api.openai.com
 
 - 上游仅允许 `POST /v1/responses`、`POST /v1/responses/compact` 和 `GET /v1/models`，固定发往 OpenAI 官方 HTTPS 地址。除固定连接测试外，不转换普通 Chat Completions 对话。不支持任意目标、重定向或 WebSocket。
 - 请求体上限 96 MiB，单个 JSON 响应或单个 SSE 事件上限 64 MiB。最多 8 个并发请求，等待上游响应头最长 5 分钟，单次上游请求最长 30 分钟。超限或中断可能导致任务失败。
-- 本机 HTTP 段使用回环地址。代理在内存中接收并转发密钥和对话，不落盘、不写访问日志、不主动收集遥测；WorkBuddy 自己的密钥存储及日志策略仍然适用。请只在可信电脑上运行，并确认端口属于本程序。勿将端口共享至局域网或公网。
-- 开发依据为 WorkBuddy AI 5.12.4 的 macOS 错误样本及模拟数据。自动化测试不使用真实密钥；Windows 客户端版本、模型权限和实际任务仍需在目标机验证。[GPT-6.2 Sol 模型说明](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+- 本机 HTTP 段使用回环地址。聊天代理在内存中接收并转发密钥和对话，不落盘、不写访问日志、不主动收集遥测。WorkBuddy 自己的密钥存储及日志策略仍然适用。请只在可信电脑上运行，并确认端口属于本程序。勿将端口共享至局域网或公网。
+- 开发依据为 WorkBuddy AI 5.12.4 的 macOS 错误样本及模拟数据。自动化测试不使用真实密钥。Windows 客户端版本、模型权限和实际任务仍需在目标机验证。[GPT-6.2 Sol 模型说明](https://developers.openai.com/api/docs/models/gpt-6.2-sol)

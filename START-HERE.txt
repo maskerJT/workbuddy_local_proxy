@@ -1,57 +1,42 @@
-WorkBuddy Local Proxy    |    Windows 快速上手
+WorkBuddy Local Proxy    |    Windows 桌面版
 
-命令行安装的用户可以运行 wbproxy check 做离线自检，用 wbproxy help 查看命令。
-两个功能可独立使用。聊天已正常？只做 A，保留原有 TUN 和代理即可。
+1. 完整解压到固定目录，先关闭旧版聊天代理。
+   双击 WorkBuddy Proxy.exe，保留窗口即可。系统 TUN 可以照常使用。
+   程序会尝试打开 WorkBuddy。未找到时，请手动打开客户端。
 
-A. 用自己的 OpenAI API 生图（可选）
-   1. 解压到固定目录，双击 Setup-Images.cmd。在黑色窗口粘贴 Key，按回车。
-      输入不显示。密钥保存在当前用户 Windows 凭据管理器。无需启动第二个聊天代理。
-   2. 等向导提示已复制不含密钥的 JSON。进入 WorkBuddy → 连接器 → 自定义连接器，
-      粘贴 JSON 并保存、启用。若自动复制失败，请手动复制向导中显示的整段 JSON。
-      不要把密钥粘贴到连接器或聊天中。
-   3. 新建本地对话，启用 openai-images 连接器，发送下面这句话。
+2. 首次出现添加生图工具提示时，选择“是”。
+   只补充用户级配置中缺失的 openai-images，不会覆盖已有连接器。
+   如果旧版连接器指向其他位置，点“复制配置”并在 WorkBuddy 内更新。
+   工具没有出现时请重新打开 WorkBuddy，启用该连接器和工具调用。
+
+3. 已配置聊天模型的用户无需重填。首次设置请在 WorkBuddy 里填写：
+   地址     http://127.0.0.1:8765/v1
+   模型     gpt-6.2-sol
+   密钥     仅在 WorkBuddy 的模型设置中填写自己的 OpenAI API Key
+   开启 OpenAI Responses API 和工具调用，关闭自定义协议。
+
+4. 选择该模型，在本地新对话里发一句“只回复 OK”。
+   App 默认开启本次复用。正常聊天通过后，密钥只在主进程内存中暂存。
+   关闭复用或退出即清除。请勿将密钥粘贴到对话或连接器中。
+   MCP 显示已连接且正在复用本次聊天密钥时，可发送下面的生图指令。
 
    只调用一次 openai_generate_image，生成横版水彩雪山日出，返回路径。
    如果工具不可用或出错就停止。不要自动重试或使用内置 ImageGen。
 
-   本机确认后，完整提示词将发往 OpenAI，每次生成一张 PNG，消耗 API 额度。
-   若出现 WorkBuddy 内置 ImageGen 的积分提示，请拒绝。其他工具可能单独计费。
-   取图时在资源管理器地址栏输入 %USERPROFILE%\WorkBuddy Images
-   移动目录后请重新运行向导，回车复用密钥并更新连接器。停用时在 WorkBuddy
-   删除连接器，双击 Remove-Images-Key.cmd，输入 Y 移除本地生图凭据。
+   每次生成前需本机确认，将消耗 OpenAI API 额度。请拒绝内置 ImageGen 的积分提示。
+   点击“打开图片文件夹”取图，或访问 %USERPROFILE%\WorkBuddy Images。
 
-B. 聊天兼容代理（可选）
+日常使用只需双击桌面 App，不用再分别打开下面的旧版入口。
 
-1. 解压后双击 workbuddy-local-proxy.exe。无需管理员权限。
-   浏览器会打开配置页。没看到页面？请访问 http://127.0.0.1:8765/
-   确认控制台显示启动成功。窗口可以最小化，关闭它将停止代理。
-
-   点「检测网络（无需密钥）」。显示已到达认证入口即可，不消耗模型额度。
-   如果 502 或直连失败，且你的网络软件提供 HTTP 或混合端口，请关闭黑色窗口，
-   双击 Start-with-proxy.cmd。核对自动识别的本机端口并按回车，或按提示输入
-   自己信任的 HTTP / Mixed 端口号。不要填 8765 或密钥。再点「检测网络」。
-   若使用覆盖全系统的 VPN 且没有本机代理端口，仍请使用 EXE 直连。
-
-2. WorkBuddy → 设置 → 模型 → 编辑已有模型，或添加 Custom 自定义模型。
-   已有 OpenAI Responses 模型且自定义协议关闭时，只改地址即可。
-
-   地址 Endpoint             http://127.0.0.1:8765/v1
-   模型 Model Name           gpt-6.2-sol
-   API Key                   只在 WorkBuddy 填自己的 OpenAI 密钥
-   OpenAI Responses API      开
-   自定义协议 Custom Protocol  关
-   工具调用、图片输入、推理     开，推理选 Medium
-
-3. 保存，新建对话，手动选 gpt-6.2-sol。发送「仅回复 23 加 19 的结果，不用工具」。
-   预期看到 42，任务正常结束，状态页转发次数上升。真实请求会使用你的 API 额度。
-   如版本没有 Responses API 开关，请查看项目说明。单独的连接测试不能证明对话正常。
-
-从旧版升级？关闭旧窗口再启动新版，刷新状态页核对版本，原地址不变。
-   「测试连接」会真实调用 OpenAI，最多 128 个输出 token。启动自检不消耗额度。
-   测试成功但修正次数为 0 是正常的，请再用新对话检查真实任务。
+旧版独立模式
+   workbuddy-local-proxy.exe  仅启动聊天代理，保留终端和网页
+   Start-with-proxy.cmd       手动选择本机 HTTP 代理
+   Setup-Images.cmd           用独立的生图凭据配置 stdio MCP
+   Remove-Images-Key.cmd      确认后删除独立生图凭据
+   wbproxy check              离线自检（命令行安装用户）
 
 安全
-   聊天代理只向 api.openai.com 转发，不保存聊天密钥。若程序提示端口被占用，
+   聊天代理只向 api.openai.com 转发，不将聊天密钥写入磁盘。若程序提示端口被占用，
    请先确认原代理仍在运行或改用其他端口，确认前不要发送任何请求。
    请勿在状态页或 GitHub Issue 输入密钥。首次使用前可核对发布页 SHA256SUMS.txt。
 

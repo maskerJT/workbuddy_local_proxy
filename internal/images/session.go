@@ -66,11 +66,9 @@ func (s *Session) Begin(req *http.Request) func() {
 	if s.mode != Waiting && s.mode != Shared {
 		return nil
 	}
-	if req.Header.Get("OpenAI-Project") != "" || req.Header.Get("OpenAI-Organization") != "" {
-		return nil
-	}
 	key, ok := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
-	if !ok || !validImageKey(key) {
+	eligible := ok && validImageKey(key) && req.Header.Get("OpenAI-Project") == "" && req.Header.Get("OpenAI-Organization") == ""
+	if !eligible && s.mode == Waiting {
 		return nil
 	}
 	epoch := s.epoch
@@ -80,7 +78,7 @@ func (s *Session) Begin(req *http.Request) func() {
 		if s.epoch != epoch {
 			return
 		}
-		if s.mode == Shared && string(s.key) != key {
+		if s.mode == Shared && (!eligible || string(s.key) != key) {
 			// Never silently switch which account pays for a tool call.
 			s.reset(Changed)
 		} else if s.mode == Waiting {
@@ -92,6 +90,14 @@ func (s *Session) Begin(req *http.Request) func() {
 
 // Generate never returns a key. Mode changes cancel in-flight confirmations.
 func (s *Session) Generate(ctx context.Context, prompt, shape string) (string, error) {
+	tr := upstream.Transport(0)
+	defer tr.CloseIdleConnections()
+	home, _ := os.UserHomeDir()
+	g := imageGenerator{home: home, transport: tr, credential: readImageCredential, confirm: confirmImage}
+	return s.generate(ctx, g, imageArgs{Prompt: prompt, Shape: shape})
+}
+
+func (s *Session) generate(ctx context.Context, g imageGenerator, args imageArgs) (string, error) {
 	s.mu.Lock()
 	if s.cancel != nil {
 		s.mu.Unlock()
@@ -114,13 +120,8 @@ func (s *Session) Generate(ctx context.Context, prompt, shape string) (string, e
 		s.cancel = nil
 		s.mu.Unlock()
 	}()
-	credential := readImageCredential
 	if key != "" {
-		credential = func() (string, error) { return key, nil }
+		g.credential = func() (string, error) { return key, nil }
 	}
-	tr := upstream.Transport(0)
-	defer tr.CloseIdleConnections()
-	home, _ := os.UserHomeDir()
-	g := imageGenerator{home: home, transport: tr, credential: credential, confirm: confirmImage}
-	return g.generate(job, imageArgs{Prompt: prompt, Shape: shape})
+	return g.generate(job, args)
 }

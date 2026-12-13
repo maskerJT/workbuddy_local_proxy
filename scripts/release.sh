@@ -25,13 +25,16 @@ for arch in amd64 arm64; do
         -ldflags="-s -w" -o "$stage/$name.exe" .
     CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -trimpath -buildvcs=false \
         -ldflags="-s -w -H=windowsgui -X main.desktopBuild=1" -o "$stage/WorkBuddy Proxy.exe" .
+    label=$arch
+    if [ "$arch" = amd64 ]; then label=x64; fi
+    cp "$stage/WorkBuddy Proxy.exe" "dist/WorkBuddy-Proxy-$label.exe"
     # Keep ZIP metadata stable across consecutive builds of the same tree.
     touch -t 200001010000 "$stage/"*
     zip -j -X -q "$stage/$name-windows-$arch.zip" "$stage/WorkBuddy Proxy.exe" "$stage/$name.exe" "$stage/"*.cmd "$stage/START-HERE.txt" "$stage/LICENSE"
     mv "$stage/$name-windows-$arch.zip" dist/
 done
 cd dist
-set -- "$name-windows-amd64.zip" "$name-windows-arm64.zip"
+set -- "$name-windows-amd64.zip" "$name-windows-arm64.zip" WorkBuddy-Proxy-x64.exe WorkBuddy-Proxy-arm64.exe
 if command -v sha256sum >/dev/null; then
     sha256sum "$@" > SHA256SUMS.txt
 else

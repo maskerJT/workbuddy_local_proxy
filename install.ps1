@@ -12,10 +12,10 @@ param([switch]$Uninstall)
         throw 'Use Windows PowerShell 5.1 or PowerShell 7 on Windows.'
     }
 
-    $tag = 'v0.3.1'
+    $tag = 'v0.4.0'
     $hashes = @{
-        amd64 = '650c7f62ec2f04137faa68d61cf8e825d43301e71f93e626255931ce9b355155'
-        arm64 = '688f4862777f8bdeaea3993efab953ef7d8c901ac365f877e03bb760f5d691a2'
+        amd64 = '0c55f13bc31f7a2cf91b575066656b7d7b3f829926156dafc1d0427a0fdb223b'
+        arm64 = 'e3a62d397f3d33cd3e39079d9adeef318c1c0639a500be7d797527f92b685066'
     }
 
     $local = [Environment]::GetFolderPath('LocalApplicationData')
@@ -26,7 +26,8 @@ param([switch]$Uninstall)
     $marker = '.wbproxy-install'
     $exe = 'workbuddy-local-proxy.exe'
     $cli = 'wbproxy.exe'
-    $package = @($exe, $cli, 'START-HERE.txt', 'LICENSE', 'Setup-Images.cmd', 'Start-with-proxy.cmd', 'Remove-Images-Key.cmd', $marker)
+    $gui = 'WorkBuddy Proxy.exe'
+    $package = @($exe, $cli, $gui, 'START-HERE.txt', 'LICENSE', 'Setup-Images.cmd', 'Start-with-proxy.cmd', 'Remove-Images-Key.cmd', $marker)
     # Only previous installations may contain the v0.2.0 batch launcher.
     $allowed = $package + 'wbproxy.cmd'
     $pathRecord = Join-Path $root '.owns-path'
@@ -47,8 +48,8 @@ param([switch]$Uninstall)
     }
 
     function Assert-NotRunning {
-        $paths = @((Join-Path $bin $exe), (Join-Path $bin $cli))
-        $active = Get-Process -Name 'workbuddy-local-proxy','wbproxy' -ErrorAction SilentlyContinue |
+        $paths = @((Join-Path $bin $exe), (Join-Path $bin $cli), (Join-Path $bin $gui))
+        $active = Get-Process -Name 'workbuddy-local-proxy','wbproxy','WorkBuddy Proxy' -ErrorAction SilentlyContinue |
             Where-Object { $_.Path -in $paths }
         if ($active) { throw 'Close the installed proxy and its image connector first.' }
     }
@@ -69,6 +70,59 @@ param([switch]$Uninstall)
             [IO.File]::Delete((Join-Path $Directory $name))
         }
         [IO.Directory]::Delete($Directory, $false)
+    }
+
+    # Only remove the exact shortcut we created. A matching target alone is
+    # insufficient: a user may have changed its arguments, icon or description.
+    function Set-DesktopShortcut([bool]$Deleting) {
+        $target = Join-Path $bin $gui
+        $receipt = Join-Path $root '.owns-shortcut'
+        try {
+            $desktopDir = [Environment]::GetFolderPath('DesktopDirectory')
+            if (-not [IO.Directory]::Exists($desktopDir)) { throw 'Desktop unavailable.' }
+            $link = Join-Path $desktopDir 'WorkBuddy Local Proxy.lnk'
+            $digest = $null
+            if (Test-Path -LiteralPath $receipt) {
+                $meta = Get-Item -LiteralPath $receipt -Force
+                if ($meta.PSIsContainer -or ($meta.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected shortcut metadata.' }
+                $lines = [IO.File]::ReadAllLines($receipt)
+                if ($lines.Count -ne 3 -or $lines[0] -cne $ownership -or $lines[1] -ne $link -or $lines[2] -notmatch '^[a-f0-9]{64}$') {
+                    throw 'Unexpected shortcut metadata.'
+                }
+                $digest = $lines[2]
+            }
+            if (Test-Path -LiteralPath $link) {
+                $item = Get-Item -LiteralPath $link -Force
+                $owned = $digest -and -not $item.PSIsContainer -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                    (Get-FileHash -LiteralPath $link -Algorithm SHA256).Hash -eq $digest
+                if (-not $Deleting) {
+                    if (-not $owned) { throw 'Desktop shortcut name already in use.' }
+                    Write-Host "Double-click: $link"
+                    return
+                }
+                if ($owned) { [IO.File]::Delete($link) }
+            }
+            if ($digest) { [IO.File]::Delete($receipt) }
+            if ($Deleting) { return }
+
+            # Build in our staging directory and publish without overwriting.
+            $tempLink = Join-Path $stage 'desktop.lnk'
+            $shell = New-Object -ComObject WScript.Shell
+            $shortcut = $shell.CreateShortcut($tempLink)
+            $shortcut.TargetPath = $target
+            $shortcut.WorkingDirectory = $bin
+            $shortcut.Arguments = ''
+            $shortcut.Save()
+            $hash = (Get-FileHash -LiteralPath $tempLink -Algorithm SHA256).Hash
+            $tempReceipt = Join-Path $stage 'receipt'
+            [IO.File]::WriteAllLines($tempReceipt, [string[]]@($ownership, $link, $hash))
+            [IO.File]::Copy($tempLink, $link)
+            [IO.File]::Move($tempReceipt, $receipt)
+            Write-Host "Double-click: $link"
+        } catch {
+            if ($Deleting) { Write-Warning 'Could not check or remove the desktop shortcut. Please review it manually.' }
+            else { Write-Warning "Desktop shortcut unavailable or already in use. Double-click: $target" }
+        }
     }
 
     function Set-LocalCommandPath([bool]$Deleting) {
@@ -128,10 +182,11 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr wnd, uint ms
     if ($Remove) {
         if ($installed) { Assert-NotRunning; Remove-ManagedDirectory $bin }
         Set-LocalCommandPath $true
+        Set-DesktopShortcut $true
         if ([IO.Directory]::Exists($root) -and @(Get-ChildItem -LiteralPath $root -Force).Count -eq 0) {
             [IO.Directory]::Delete($root, $false)
         }
-        Write-Host 'CLI removed. Generated images, WorkBuddy settings and saved credentials were not changed.'
+        Write-Host 'App and CLI removed. Generated images, WorkBuddy settings and saved credentials were not changed.'
         return
     }
     $existing = Get-Command wbproxy -ErrorAction SilentlyContinue
@@ -194,7 +249,8 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr wnd, uint ms
             if ($installed) { Remove-ManagedDirectory $old }
         }
         Write-Host "Installed $version in $bin"
-        Write-Host 'Next: wbproxy images  |  wbproxy start  |  wbproxy help'
+        Set-DesktopShortcut $false
+        Write-Host 'For command-line options, run wbproxy help.'
     } finally {
         if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
     }
