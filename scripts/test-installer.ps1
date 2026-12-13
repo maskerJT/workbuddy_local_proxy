@@ -42,10 +42,17 @@ $requests = @(
   '{"jsonrpc":"2.0","method":"notifications/initialized"}'
   '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 )
+# Match the MCP host: JSON Lines encoded as UTF-8 without a leading BOM.
+# Windows PowerShell and PowerShell 7 use different native pipe defaults.
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = $OutputEncoding
 foreach ($entry in @($desktop, $launcher)) {
   $responses = @($requests | & $entry -image-mcp)
-  if ($responses.Count -ne 2 -or ($responses[1] | ConvertFrom-Json).result.tools[0].name -ne 'openai_generate_image') {
-    throw 'MCP discovery failed after upgrade'
+  if ($LASTEXITCODE -ne 0 -or $responses.Count -ne 2) { throw 'Unexpected MCP response count or exit status' }
+  $hello = $responses[0] | ConvertFrom-Json
+  $list = $responses[1] | ConvertFrom-Json
+  if ($hello.result.protocolVersion -ne '2025-06-18' -or $list.result.tools.Count -ne 1 -or $list.result.tools[0].name -ne 'openai_generate_image') {
+    throw "MCP discovery failed after upgrade. Init error $($hello.error.code), list error $($list.error.code)"
   }
 }
 # Uninstall must leave both binaries intact while a user is running chat.
