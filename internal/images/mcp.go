@@ -214,9 +214,15 @@ func serveImageMCP(ctx context.Context, input io.Reader, output io.Writer, gener
 		// EOF means the client has left. Cancel a pending confirmation or
 		// HTTP request immediately, even when stdout is blocked.
 		defer cancel()
-		for scanner.Scan() {
+		for first := true; scanner.Scan(); first = false {
+			line := scanner.Bytes()
+			// Some Windows pipes add a UTF-8 BOM at the start of the stream.
+			// Never strip bytes from subsequent JSON-RPC messages.
+			if first {
+				line = bytes.TrimPrefix(line, []byte("\ufeff"))
+			}
 			select {
-			case lines <- bytes.Clone(scanner.Bytes()):
+			case lines <- bytes.Clone(line):
 			case <-session.Done():
 				return
 			}

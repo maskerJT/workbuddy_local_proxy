@@ -84,7 +84,7 @@ jobs:
             if (!$proxy.HasExited) { Stop-Process -InputObject $proxy -Force }
           }
 
-      - name: Verify Windows image connector discovery without a credential
+      - name: Verify image connector discovery through Windows PowerShell 5.1
         if: runner.os == 'Windows'
         shell: powershell
         run: |
@@ -102,8 +102,6 @@ jobs:
             '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
             '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"openai_generate_image","arguments":{"prompt":""}}}'
           )
-          $prefix = ($requests | python -c "import sys; print(sys.stdin.buffer.read(8).hex())")
-          Write-Host "MCP test fixture starts with $prefix"
           $responses = @($requests | & $exe -image-mcp)
           if ($LASTEXITCODE -ne 0 -or $responses.Count -ne 3) { throw 'Unexpected stdout or exit code' }
           $hello = $responses[0] | ConvertFrom-Json

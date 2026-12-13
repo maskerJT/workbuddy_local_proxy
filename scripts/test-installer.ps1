@@ -42,8 +42,8 @@ $requests = @(
   '{"jsonrpc":"2.0","method":"notifications/initialized"}'
   '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 )
-# Match the MCP host: JSON Lines encoded as UTF-8 without a leading BOM.
-# Windows PowerShell and PowerShell 7 use different native pipe defaults.
+# Exercise both native pipelines. Windows PowerShell 5.1 may still emit
+# a leading UTF-8 BOM, while PowerShell 7 sends unprefixed JSON Lines.
 $OutputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = $OutputEncoding
 foreach ($entry in @($desktop, $launcher)) {

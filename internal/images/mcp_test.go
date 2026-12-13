@@ -85,6 +85,20 @@ func (c imageClient) initialize(t *testing.T) {
 	c.send(t, mcpReady)
 }
 
+func TestImageMCPStreamBOM(t *testing.T) {
+	c := newImageClient(t, func(context.Context, imageArgs) (string, error) {
+		t.Error("unexpected generation")
+		return "", nil
+	})
+	c.send(t, "\ufeff"+mcpInit)
+	c.expect(t, `"protocolVersion":"2025-11-25"`)
+	c.send(t, mcpReady)
+	c.send(t, "\ufeff"+mcpCall)
+	c.expect(t, `"code":-32700`)
+	c.send(t, mcpPing)
+	c.expect(t, `"id":"ping"`, `"result":{}`)
+}
+
 func TestImageMCPTool(t *testing.T) {
 	var calls atomic.Int32
 	c := newImageClient(t, func(_ context.Context, args imageArgs) (string, error) {
