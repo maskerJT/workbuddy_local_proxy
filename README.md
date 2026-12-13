@@ -8,6 +8,10 @@
 
 [**下载 Windows x64 单文件 App（Intel / AMD）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/WorkBuddy-Proxy-x64.exe)　·　[**Windows ARM64 单文件 App**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/WorkBuddy-Proxy-arm64.exe)
 
+![Windows 桌面版同时显示 GPT 对话和生图 MCP 状态](docs/desktop.png)
+
+*上图为 Windows 自动化测试窗口，使用模拟客户端完成握手，未执行付费请求。*
+
 ## 首次使用
 
 1. 把下载的 EXE 放到固定文件夹，保留文件名。关闭旧版聊天代理，双击新版。已有 TUN 保持开启即可。应用会尝试打开本机 WorkBuddy，找不到时请手动打开。
