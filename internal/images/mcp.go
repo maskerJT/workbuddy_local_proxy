@@ -202,7 +202,7 @@ func (s *imageMCP) handle(ctx context.Context, line []byte) map[string]any {
 
 // A single event loop owns stdout and session state. The reader and at most
 // one active generation run independently so cancellation and ping stay live.
-func serveImageMCP(ctx context.Context, input io.Reader, output io.Writer, generate func(context.Context, imageArgs) (string, error)) error {
+func serveImageMCP(ctx context.Context, input io.Reader, output io.Writer, generate func(context.Context, imageArgs) (string, error), onReady func() func()) error {
 	session, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s := imageMCP{generate: generate, used: make(map[any]bool)}
@@ -240,6 +240,12 @@ func serveImageMCP(ctx context.Context, input io.Reader, output io.Writer, gener
 				return scanner.Err()
 			}
 			reply = s.handle(session, line)
+			if s.ready && onReady != nil {
+				if release := onReady(); release != nil {
+					defer release()
+				}
+				onReady = nil
+			}
 		case result := <-s.done:
 			if s.active != nil && session.Err() == nil {
 				reply = result
@@ -263,7 +269,7 @@ func SelfCheck() bool {
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
 `
 	var buf bytes.Buffer
-	if serveImageMCP(context.Background(), strings.NewReader(input), &buf, nil) != nil {
+	if serveImageMCP(context.Background(), strings.NewReader(input), &buf, nil, nil) != nil {
 		return false
 	}
 	var init struct {

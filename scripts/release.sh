@@ -23,9 +23,11 @@ done
 for arch in amd64 arm64; do
     CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -trimpath -buildvcs=false \
         -ldflags="-s -w" -o "$stage/$name.exe" .
+    CGO_ENABLED=0 GOOS=windows GOARCH=$arch go build -trimpath -buildvcs=false \
+        -ldflags="-s -w -H=windowsgui -X main.desktopBuild=1" -o "$stage/WorkBuddy Proxy.exe" .
     # Keep ZIP metadata stable across consecutive builds of the same tree.
     touch -t 200001010000 "$stage/"*
-    zip -j -X -q "$stage/$name-windows-$arch.zip" "$stage/$name.exe" "$stage/"*.cmd "$stage/START-HERE.txt" "$stage/LICENSE"
+    zip -j -X -q "$stage/$name-windows-$arch.zip" "$stage/WorkBuddy Proxy.exe" "$stage/$name.exe" "$stage/"*.cmd "$stage/START-HERE.txt" "$stage/LICENSE"
     mv "$stage/$name-windows-$arch.zip" dist/
 done
 cd dist

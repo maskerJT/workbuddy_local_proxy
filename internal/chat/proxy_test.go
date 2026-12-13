@@ -37,8 +37,8 @@ func request(method, path string) *http.Request {
 	return r
 }
 
-func newProxy(host string, transport http.RoundTripper) *proxy {
-	return New(host, transport, 0).(*proxy)
+func newProxy(host string, transport http.RoundTripper) *Proxy {
+	return New(host, transport, 0)
 }
 
 func send(p http.Handler, r *http.Request) *httptest.ResponseRecorder {
@@ -67,8 +67,8 @@ func TestStartupAndStatus(t *testing.T) {
 			t.Fatal("setup guide missing")
 		}
 		if path == "/healthz" {
-			var result status
-			if json.Unmarshal(w.Body.Bytes(), &result) != nil || result != (status{Version: buildinfo.Version, ProxyPort: 3128}) {
+			var result Status
+			if json.Unmarshal(w.Body.Bytes(), &result) != nil || result != (Status{Version: buildinfo.Version, ProxyPort: 3128}) {
 				t.Fatal(w.Body.String())
 			}
 		}
@@ -98,8 +98,8 @@ func TestRequestAndResponse(t *testing.T) {
 		if w.Code != 200 || w.Body.String() != fixedFixture || w.Header().Get("Set-Cookie") != "" || w.Header().Get("Content-Length") != "" || w.Header().Get("X-Request-Id") != "test-id" {
 			t.Fatalf("%d %s", w.Code, w.Body.String())
 		}
-		if p.snapshot() != (status{Version: buildinfo.Version, Requests: 1, Patched: 1, LastStatus: 200, LastKind: "responses"}) {
-			t.Fatal(p.snapshot())
+		if p.Snapshot() != (Status{Version: buildinfo.Version, Requests: 1, Patched: 1, LastStatus: 200, LastKind: "responses"}) {
+			t.Fatal(p.Snapshot())
 		}
 	}
 }
@@ -141,11 +141,11 @@ func TestInvalidRequests(t *testing.T) {
 	for range cap(p.slots) {
 		p.slots <- struct{}{}
 	}
-	if w := send(p, request("GET", "/v1/models")); w.Code != 503 || p.snapshot().LastIssue != "busy" {
-		t.Fatal(w.Code, p.snapshot())
+	if w := send(p, request("GET", "/v1/models")); w.Code != 503 || p.Snapshot().LastIssue != "busy" {
+		t.Fatal(w.Code, p.Snapshot())
 	}
-	if p.snapshot().Requests != 0 {
-		t.Fatal(p.snapshot())
+	if p.Snapshot().Requests != 0 {
+		t.Fatal(p.Snapshot())
 	}
 }
 
@@ -173,8 +173,8 @@ func TestUpstreamErrors(t *testing.T) {
 		} else if w.Code != code || w.Body.String() != usageFixture || w.Header().Get("Retry-After") != "15" {
 			t.Fatal(w.Code, w.Body.String())
 		}
-		if got := p.snapshot(); got.Patched != 0 || got.LastIssue == "" || got.LastKind != "models" {
-			t.Fatal(p.snapshot())
+		if got := p.Snapshot(); got.Patched != 0 || got.LastIssue == "" || got.LastKind != "models" {
+			t.Fatal(p.Snapshot())
 		}
 	}
 }
@@ -189,7 +189,7 @@ func TestInterruptedStream(t *testing.T) {
 		if got := recover(); got != http.ErrAbortHandler {
 			t.Fatalf("expected stream abort, got %v", got)
 		}
-		if got := p.snapshot(); got.LastIssue != "stream" || got.Patched != 1 || len(p.slots) != 0 {
+		if got := p.Snapshot(); got.LastIssue != "stream" || got.Patched != 1 || len(p.slots) != 0 {
 			t.Fatal(got)
 		}
 	}()
@@ -250,8 +250,8 @@ func TestLoopbackStreaming(t *testing.T) {
 		t.Fatal(err, string(prefix))
 	}
 	rest, err := io.ReadAll(b)
-	if err != nil || string(rest) != done(fixedFixture) || p.snapshot().Patched != 1 {
-		t.Fatal(err, string(rest), p.snapshot())
+	if err != nil || string(rest) != done(fixedFixture) || p.Snapshot().Patched != 1 {
+		t.Fatal(err, string(rest), p.Snapshot())
 	}
 }
 
@@ -265,11 +265,11 @@ func TestConcurrentStats(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			send(p, request("POST", "/v1/responses"))
-			_ = p.snapshot()
+			_ = p.Snapshot()
 		}()
 	}
 	wg.Wait()
-	if got := p.snapshot(); got.Requests != 8 || got.Patched != 8 {
+	if got := p.Snapshot(); got.Requests != 8 || got.Patched != 8 {
 		t.Fatal(got)
 	}
 }

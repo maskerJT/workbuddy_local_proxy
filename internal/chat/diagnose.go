@@ -13,7 +13,7 @@ import (
 
 // Only the status page can initiate a browser diagnostic. It takes no input
 // and never shares the headers, body or business counters of a model request.
-func (p *proxy) diagnose(w http.ResponseWriter, r *http.Request) {
+func (p *Proxy) diagnose(w http.ResponseWriter, r *http.Request) {
 	origin := r.Header.Values("Origin")
 	marker := r.Header.Values("X-WorkBuddy-Diagnostic")
 	site := r.Header.Values("Sec-Fetch-Site")
@@ -41,13 +41,13 @@ func (p *proxy) diagnose(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	code, issue := p.checkNetwork(ctx)
+	code, issue := p.CheckNetwork(ctx)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": code, "issue": issue})
 }
 
 // Use a fresh connection on the configured route, including DNS and TLS.
-func (p *proxy) checkNetwork(ctx context.Context) (int, string) {
+func (p *Proxy) CheckNetwork(ctx context.Context) (int, string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, upstream.BaseURL+"/v1/models", nil)
 	if err != nil {
 		return 0, upstream.Issue(err)

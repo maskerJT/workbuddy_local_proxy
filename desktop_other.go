@@ -18,3 +18,5 @@ func openPage(page string) {
 }
 
 func systemProxyPort() int { return 0 }
+
+func runDesktop() {}

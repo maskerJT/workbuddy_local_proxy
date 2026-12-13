@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"mime"
 	"net/http"
 	"sync"
 	"time"
@@ -21,7 +22,7 @@ var indexPage []byte
 const MaxDuration = 30 * time.Minute
 
 // Aggregate counts only. No URLs, keys, model inputs or responses are recorded.
-type status struct {
+type Status struct {
 	Version    string `json:"version"`
 	Requests   int    `json:"requests"`
 	Patched    int    `json:"patched"`
@@ -32,34 +33,41 @@ type status struct {
 	ProxyPort  int    `json:"proxy_port"`
 }
 
-type proxy struct {
+type Proxy struct {
+	// Optional per-run hook, installed by the desktop entry point only.
+	begin      func(*http.Request) func()
 	host       string
 	transport  http.RoundTripper
 	slots      chan struct{}
 	diagnostic chan struct{}
 	mu         sync.Mutex
-	stats      status
+	stats      Status
 }
 
 // New serves a single loopback address. The port is only for reporting the
 // upstream route on the local status page; transport owns the actual route.
-func New(host string, transport http.RoundTripper, proxyPort int) http.Handler {
-	return &proxy{
+func New(host string, transport http.RoundTripper, proxyPort int) *Proxy {
+	return NewDesktop(host, transport, proxyPort, nil)
+}
+
+func NewDesktop(host string, transport http.RoundTripper, proxyPort int, begin func(*http.Request) func()) *Proxy {
+	return &Proxy{
+		begin:      begin,
 		host:       host,
 		transport:  transport,
 		slots:      make(chan struct{}, 8),
 		diagnostic: make(chan struct{}, 1),
-		stats:      status{Version: buildinfo.Version, ProxyPort: proxyPort},
+		stats:      Status{Version: buildinfo.Version, ProxyPort: proxyPort},
 	}
 }
 
-func (p *proxy) snapshot() status {
+func (p *Proxy) Snapshot() Status {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.stats
 }
 
-func (p *proxy) record(kind string, code, changes int, issue string) {
+func (p *Proxy) record(kind string, code, changes int, issue string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.stats.Patched += changes
@@ -68,7 +76,7 @@ func (p *proxy) record(kind string, code, changes int, issue string) {
 	p.stats.LastKind = kind
 }
 
-func (p *proxy) fail(w http.ResponseWriter, kind string, code int, issue, message string) {
+func (p *Proxy) fail(w http.ResponseWriter, kind string, code int, issue, message string) {
 	p.record(kind, code, 0, issue)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -77,7 +85,7 @@ func (p *proxy) fail(w http.ResponseWriter, kind string, code int, issue, messag
 	}})
 }
 
-func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -119,7 +127,7 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // serveLocal handles browser-facing routes without accepting browser calls
 // to the authenticated model endpoints.
-func (p *proxy) serveLocal(w http.ResponseWriter, r *http.Request) bool {
+func (p *Proxy) serveLocal(w http.ResponseWriter, r *http.Request) bool {
 	h := w.Header()
 	if r.URL.Path == "/diagnose" {
 		p.diagnose(w, r)
@@ -134,7 +142,7 @@ func (p *proxy) serveLocal(w http.ResponseWriter, r *http.Request) bool {
 		case "/healthz":
 			h.Set("Content-Type", "application/json")
 			h.Set("X-WorkBuddy-Local-Proxy", "1")
-			_ = json.NewEncoder(w).Encode(p.snapshot())
+			_ = json.NewEncoder(w).Encode(p.Snapshot())
 			return true
 		case "/favicon.ico":
 			w.WriteHeader(http.StatusNoContent)
@@ -144,7 +152,7 @@ func (p *proxy) serveLocal(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func (p *proxy) forward(w http.ResponseWriter, req *http.Request, test *connectionProbe) {
+func (p *Proxy) forward(w http.ResponseWriter, req *http.Request, test *connectionProbe) {
 	var kind string
 	switch {
 	case test != nil:
@@ -161,6 +169,10 @@ func (p *proxy) forward(w http.ResponseWriter, req *http.Request, test *connecti
 	p.stats.Requests++
 	p.mu.Unlock()
 	// RoundTrip does not follow redirects (including 307/308 with a body).
+	var accepted func()
+	if p.begin != nil && kind == "responses" && req.URL.Path == "/v1/responses" {
+		accepted = p.begin(req)
+	}
 	res, err := p.transport.RoundTrip(req)
 	if err != nil {
 		var tooBig *http.MaxBytesError
@@ -172,5 +184,11 @@ func (p *proxy) forward(w http.ResponseWriter, req *http.Request, test *connecti
 		return
 	}
 	defer res.Body.Close()
+	if accepted != nil && res.StatusCode == http.StatusOK {
+		media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+		if media == "application/json" || media == "text/event-stream" {
+			accepted()
+		}
+	}
 	p.writeResponse(w, kind, res, test)
 }

@@ -1,0 +1,252 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"workbuddy_local_proxy/internal/connector"
+)
+
+// Native Win32 controls and a single UI thread. All UI text is local and no
+// window message accepts credentials or image prompts.
+var (
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
+)
+
+//go:uintptrescapes
+func user(name string, args ...uintptr) uintptr {
+	r, _, _ := user32.NewProc(name).Call(args...)
+	return r
+}
+
+//go:uintptrescapes
+func kernel(name string, args ...uintptr) uintptr {
+	r, _, _ := kernel32.NewProc(name).Call(args...)
+	return r
+}
+
+//go:uintptrescapes
+func gdi(name string, args ...uintptr) uintptr {
+	r, _, _ := gdi32.NewProc(name).Call(args...)
+	return r
+}
+func wide(s string) *uint16 { v, _ := windows.UTF16PtrFromString(s); return v }
+
+type rect struct{ left, top, right, bottom int32 }
+type point struct{ x, y int32 }
+type message struct {
+	hwnd    uintptr
+	id      uint32
+	w, l    uintptr
+	time    uint32
+	pt      point
+	private uint32
+}
+type windowClassEx struct {
+	size, style                         uint32
+	proc                                uintptr
+	classExtra, windowExtra             int32
+	instance, icon, cursor, brush, menu uintptr
+	name                                *uint16
+	smallIcon                           uintptr
+}
+type window struct {
+	hwnd, dpi, instance, icon uintptr
+	fonts                     [4]uintptr
+	buttons                   map[int]uintptr
+}
+
+func alert(hwnd uintptr, s string) {
+	body, title := wide(s), wide(appTitle)
+	user("MessageBoxW", hwnd, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), 0x30)
+	runtime.KeepAlive(body)
+	runtime.KeepAlive(title)
+}
+func ask(hwnd uintptr, s string) bool {
+	body, title := wide(s), wide(appTitle)
+	yes := user("MessageBoxW", hwnd, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), 0x24) == 6
+	runtime.KeepAlive(body)
+	runtime.KeepAlive(title)
+	return yes
+}
+func activateExisting() bool {
+	class := wide(windowClass)
+	hwnd := user("FindWindowW", uintptr(unsafe.Pointer(class)), 0)
+	runtime.KeepAlive(class)
+	if hwnd == 0 {
+		return false
+	}
+	user("ShowWindow", hwnd, 9)
+	user("SetForegroundWindow", hwnd)
+	return true
+}
+func openFolder(home string) bool {
+	if !filepath.IsAbs(home) {
+		return false
+	}
+	path := filepath.Join(home, "WorkBuddy Images")
+	if st, err := os.Lstat(path); err != nil || !st.IsDir() {
+		return false
+	}
+	ptr := wide(path)
+	r, _, _ := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteW").Call(0, 0, uintptr(unsafe.Pointer(ptr)), 0, 0, 1)
+	runtime.KeepAlive(ptr)
+	return r > 32
+}
+
+// Only the address, model name and key-free MCP configuration are copied.
+func (w *window) clipboard(s string) bool {
+	text, err := windows.UTF16FromString(s)
+	if err != nil || user("OpenClipboard", w.hwnd) == 0 {
+		return false
+	}
+	defer user("CloseClipboard")
+	h := kernel("GlobalAlloc", 2, uintptr(len(text)*2))
+	if h == 0 {
+		return false
+	}
+	ptr := kernel("GlobalLock", h)
+	if ptr != 0 {
+		kernel("RtlMoveMemory", ptr, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)*2))
+		runtime.KeepAlive(text)
+		kernel("GlobalUnlock", h)
+		if user("EmptyClipboard") != 0 && user("SetClipboardData", 13, h) != 0 {
+			return true
+		}
+	}
+	kernel("GlobalFree", h)
+	return false
+}
+func (a *desktop) copy(s, success string) {
+	if a.clipboard(s) {
+		a.notice = success
+	} else {
+		a.notice = "剪贴板正忙，请稍后再试。"
+	}
+}
+
+const clientW, clientH = 646, 520
+
+func (w *window) px(v int) uintptr { return uintptr((v*int(w.dpi) + 48) / 96) }
+func (w *window) repaint()         { user("InvalidateRect", w.hwnd, 0, 0) }
+func (w *window) label(id int, s string) {
+	p := wide(s)
+	user("SetWindowTextW", w.buttons[id], uintptr(unsafe.Pointer(p)))
+	runtime.KeepAlive(p)
+}
+
+func (a *desktop) runWindow() bool {
+	a.instance = kernel("GetModuleHandleW", 0)
+	a.icon = user("LoadIconW", a.instance, 1)
+	screen := user("GetDC", 0)
+	a.dpi = gdi("GetDeviceCaps", screen, 90)
+	user("ReleaseDC", 0, screen)
+	if a.dpi < 72 {
+		a.dpi = 96
+	}
+	cls := windowClassEx{instance: a.instance, name: wide(windowClass), proc: windows.NewCallback(a.dispatch), icon: a.icon, smallIcon: a.icon, cursor: user("LoadCursorW", 0, 32512)}
+	cls.size = uint32(unsafe.Sizeof(cls))
+	if user("RegisterClassExW", uintptr(unsafe.Pointer(&cls))) == 0 {
+		return false
+	}
+	const style = 0x02ca0000 // WS_CLIPCHILDREN | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+	size := rect{right: int32(a.px(clientW)), bottom: int32(a.px(clientH))}
+	user("AdjustWindowRect", uintptr(unsafe.Pointer(&size)), style, 0)
+	width, height := uintptr(size.right-size.left), uintptr(size.bottom-size.top)
+	var work rect
+	user("SystemParametersInfoW", 0x30, 0, uintptr(unsafe.Pointer(&work)), 0)
+	x := int(work.left) + max(0, (int(work.right-work.left)-int(width))/2)
+	y := int(work.top) + max(0, (int(work.bottom-work.top)-int(height))/2)
+	title := wide(appTitle)
+	a.hwnd = user("CreateWindowExW", 0, uintptr(unsafe.Pointer(cls.name)), uintptr(unsafe.Pointer(title)), style,
+		uintptr(x), uintptr(y), width, height, 0, 0, a.instance, 0)
+	runtime.KeepAlive(title)
+	runtime.KeepAlive(cls)
+	if a.hwnd == 0 {
+		return false
+	}
+	for i, pt := range []int{14, 16, 18, 24} {
+		weight := uintptr(400)
+		if i >= 2 {
+			weight = 600
+		}
+		face := wide("Microsoft YaHei UI")
+		a.fonts[i] = gdi("CreateFontW", -a.px(pt), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(face)))
+		runtime.KeepAlive(face)
+		defer gdi("DeleteObject", a.fonts[i])
+	}
+	a.buttons = make(map[int]uintptr)
+	buttonClass := wide("BUTTON")
+	for _, b := range []struct {
+		id, x, y, width int
+		text            string
+	}{
+		{launchID, 452, 26, 168, "打开 WorkBuddy"},
+		{addressID, 491, 163, 102, "复制地址"},
+		{modelID, 491, 210, 102, "复制模型"},
+		{connectID, 52, 385, 116, "接入生图"},
+		{configID, 180, 385, 116, "复制配置"},
+		{shareID, 308, 385, 116, "关闭复用"},
+		{folderID, 436, 385, 157, "打开图片文件夹"},
+		{testID, 499, 463, 121, "检测网络"},
+	} {
+		str := wide(b.text)
+		h := user("CreateWindowExW", 0, uintptr(unsafe.Pointer(buttonClass)), uintptr(unsafe.Pointer(str)),
+			0x50010000, a.px(b.x), a.px(b.y), a.px(b.width), a.px(34), a.hwnd, uintptr(b.id), a.instance, 0)
+		runtime.KeepAlive(str)
+		if h == 0 {
+			user("DestroyWindow", a.hwnd)
+			return false
+		}
+		a.buttons[b.id] = h
+		user("SendMessageW", h, 0x30, a.fonts[0], 1)
+	}
+	runtime.KeepAlive(buttonClass)
+	user("ShowWindow", a.hwnd, 5)
+	user("UpdateWindow", a.hwnd)
+	user("SetTimer", a.hwnd, 1, 1000, 0)
+	user("PostMessageW", a.hwnd, 0x8001, 0, 0)
+	var m message
+	for {
+		result := int32(user("GetMessageW", uintptr(unsafe.Pointer(&m)), 0, 0, 0))
+		if result <= 0 {
+			return result == 0
+		}
+		if user("IsDialogMessageW", a.hwnd, uintptr(unsafe.Pointer(&m))) == 0 {
+			user("TranslateMessage", uintptr(unsafe.Pointer(&m)))
+			user("DispatchMessageW", uintptr(unsafe.Pointer(&m)))
+		}
+	}
+}
+
+func (a *desktop) dispatch(hwnd, msg, wp, lp uintptr) uintptr {
+	switch msg {
+	case 0x8001: // Start the client only after the one-time registration decision.
+		if a.config == connector.Missing && !a.connected {
+			a.connect()
+		}
+		a.launch()
+		a.refresh(true)
+	case 0x0111: // WM_COMMAND, BN_CLICKED
+		id := int(wp & 0xffff)
+		if wp>>16 == 0 && lp != 0 && a.buttons[id] == lp {
+			a.clicked(id)
+		}
+	case 0x0113:
+		a.refresh(false)
+	case 0x0f:
+		a.paint(hwnd)
+	case 0x14:
+		return 1
+	case 2:
+		user("PostQuitMessage", 0)
+	default:
+		return user("DefWindowProcW", hwnd, msg, wp, lp)
+	}
+	return 0
+}

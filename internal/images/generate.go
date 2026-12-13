@@ -77,7 +77,7 @@ func (g imageGenerator) generate(ctx context.Context, a imageArgs) (string, erro
 	}
 	key, err := g.credential()
 	if err != nil || !validImageKey(key) {
-		return "", errors.New("未找到可用的生图密钥。请在 Windows 上运行 wbproxy images 或 Setup-Images.cmd 重新配置。")
+		return "", errors.New("没有可用的独立生图凭据。可在 WorkBuddy Proxy 中开启本次复用并成功对话一次，或使用 wbproxy images 配置独立密钥。")
 	}
 	if !g.confirm(ctx, a) || ctx.Err() != nil {
 		return "", errors.New("生图未获本机授权或已取消，没有发送请求。")

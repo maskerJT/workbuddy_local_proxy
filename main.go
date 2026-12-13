@@ -15,7 +15,15 @@ import (
 	"workbuddy_local_proxy/internal/images"
 )
 
+// Set only on the Windows GUI target. The same file is a silent stdio
+// connector when WorkBuddy runs it with -image-mcp.
+var desktopBuild string
+
 func main() {
+	if desktopBuild == "1" && len(os.Args) == 1 {
+		runDesktop()
+		return
+	}
 	opts, err := parseCommand(os.Args[0], os.Args[1:])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -23,7 +31,7 @@ func main() {
 	}
 	// Never mix the human-facing console with the stdio protocol.
 	if opts.command == "mcp" {
-		if err := images.Serve(opts.proxyPort); err != nil {
+		if err := images.Serve(opts.proxyPort, desktopBuild == "1"); err != nil {
 			os.Exit(1)
 		}
 		return

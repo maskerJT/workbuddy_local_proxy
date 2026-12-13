@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"workbuddy_local_proxy/internal/bridge"
 	"workbuddy_local_proxy/internal/upstream"
 )
 
@@ -23,7 +24,7 @@ func validatePort(port int) error {
 
 // Serve runs the stdio tool server. It never starts the HTTP listener,
 // prompts for a key or reads the chat client's model configuration.
-func Serve(port int) error {
+func Serve(port int, desktop bool) error {
 	if err := validatePort(port); err != nil {
 		return err
 	}
@@ -31,7 +32,20 @@ func Serve(port int) error {
 	defer tr.CloseIdleConnections()
 	home, _ := os.UserHomeDir()
 	g := imageGenerator{home: home, transport: tr, credential: readImageCredential, confirm: confirmImage}
-	return serveImageMCP(context.Background(), os.Stdin, os.Stdout, g.generate)
+	generate := func(ctx context.Context, a imageArgs) (string, error) {
+		// Explicit per-connector proxy routes keep their independent credential.
+		if port == 0 {
+			path, err := bridge.Generate(ctx, a.Prompt, a.Shape)
+			if !errors.Is(err, bridge.ErrOffline) {
+				return path, err
+			}
+			if desktop {
+				return "", errors.New("请先打开 WorkBuddy Proxy 桌面应用。")
+			}
+		}
+		return g.generate(ctx, a)
+	}
+	return serveImageMCP(context.Background(), os.Stdin, os.Stdout, generate, func() func() { return signalConnected(port) })
 }
 
 // Config returns a key-free stdio configuration for the running executable.

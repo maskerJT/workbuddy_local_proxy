@@ -10,7 +10,7 @@ import (
 
 const maxJSONSize = 64 << 20
 
-func (p *proxy) writeResponse(w http.ResponseWriter, kind string, res *http.Response, test *connectionProbe) {
+func (p *Proxy) writeResponse(w http.ResponseWriter, kind string, res *http.Response, test *connectionProbe) {
 	h := w.Header()
 	if res.StatusCode >= 300 && res.StatusCode < 400 {
 		p.fail(w, kind, 502, "upstream", "Unexpected upstream redirect refused.")
@@ -36,7 +36,7 @@ func (p *proxy) writeResponse(w http.ResponseWriter, kind string, res *http.Resp
 	}
 }
 
-func (p *proxy) writeUpstreamError(w http.ResponseWriter, kind string, res *http.Response, media string) {
+func (p *Proxy) writeUpstreamError(w http.ResponseWriter, kind string, res *http.Response, media string) {
 	if media == "application/json" {
 		w.Header().Set("Content-Type", media)
 	} else {
@@ -47,7 +47,7 @@ func (p *proxy) writeUpstreamError(w http.ResponseWriter, kind string, res *http
 	p.record(kind, res.StatusCode, 0, "upstream")
 }
 
-func (p *proxy) writeProbe(w http.ResponseWriter, res *http.Response, media string, test *connectionProbe) {
+func (p *Proxy) writeProbe(w http.ResponseWriter, res *http.Response, media string, test *connectionProbe) {
 	const maxReply = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxReply+1))
 	if err != nil || len(data) > maxReply || media != "application/json" || !test.reply(w, data) {
@@ -57,7 +57,7 @@ func (p *proxy) writeProbe(w http.ResponseWriter, res *http.Response, media stri
 	p.record("probe", 200, 0, "")
 }
 
-func (p *proxy) writeStream(w http.ResponseWriter, kind string, res *http.Response) {
+func (p *Proxy) writeStream(w http.ResponseWriter, kind string, res *http.Response) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(res.StatusCode)
 	_ = http.NewResponseController(w).Flush()
@@ -70,7 +70,7 @@ func (p *proxy) writeStream(w http.ResponseWriter, kind string, res *http.Respon
 	p.record(kind, res.StatusCode, count, "")
 }
 
-func (p *proxy) writeJSON(w http.ResponseWriter, kind string, res *http.Response) {
+func (p *Proxy) writeJSON(w http.ResponseWriter, kind string, res *http.Response) {
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxJSONSize+1))
 	if err != nil {
 		p.fail(w, kind, 502, upstream.Issue(err), "Upstream response was interrupted.")

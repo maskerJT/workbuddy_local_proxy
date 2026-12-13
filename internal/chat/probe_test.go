@@ -145,11 +145,11 @@ func TestProxyReportsLocalOrUpstream400(t *testing.T) {
 	}))
 	other := strings.Replace(probeFixture, "Reply with OK.", "ordinary prompt", 1)
 	send(p, fixtureProbeRequest("/v1/chat/completions", other))
-	if s := p.snapshot(); s.LastKind != "local" || s.Requests != 0 || s.Probes != 0 || s.LastStatus != 400 || s.LastIssue != "protocol" {
+	if s := p.Snapshot(); s.LastKind != "local" || s.Requests != 0 || s.Probes != 0 || s.LastStatus != 400 || s.LastIssue != "protocol" {
 		t.Fatal(s)
 	}
 	send(p, fixtureProbeRequest("/v1/chat/completions", probeFixture))
-	if s := p.snapshot(); s.LastKind != "probe" || s.Requests != 1 || s.Probes != 1 || s.LastStatus != 400 || s.LastIssue != "upstream" {
+	if s := p.Snapshot(); s.LastKind != "probe" || s.Requests != 1 || s.Probes != 1 || s.LastStatus != 400 || s.LastIssue != "upstream" {
 		t.Fatal(s)
 	}
 }
@@ -166,7 +166,7 @@ func TestReplayChunkedResponses(t *testing.T) {
 			}
 			return response(200, "application/json", fixedFixture), nil
 		}))
-		if w := send(p, r); w.Code != 200 || p.snapshot().LastKind != "responses" {
+		if w := send(p, r); w.Code != 200 || p.Snapshot().LastKind != "responses" {
 			t.Fatal(w.Code)
 		}
 	}

@@ -110,3 +110,19 @@ jobs:
           if ($hello.result.protocolVersion -ne '2025-06-18' -or $list.result.tools.Count -ne 1 -or $list.result.tools[0].name -ne 'openai_generate_image' -or $invalid.error.code -ne -32602) {
             throw 'MCP discovery or validation failed'
           }
+
+      - name: Build native Windows application
+        if: runner.os == 'Windows'
+        run: go build -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui -X main.desktopBuild=1" -o "WorkBuddy Proxy.exe" .
+      - name: Verify desktop, chat, stdio handshake and image bridge together
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 3
+        run: ./scripts/test-desktop.ps1
+      - name: Record the isolated desktop test window
+        if: runner.os == 'Windows' && success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-window
+          path: window.png
+          retention-days: 5

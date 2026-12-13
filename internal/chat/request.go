@@ -17,7 +17,7 @@ func probeOnly(path string) bool {
 	return path == "/v1/chat/completions" || path == "/v1/responses/chat/completions" || path == "/v1"
 }
 
-func (p *proxy) authorize(w http.ResponseWriter, r *http.Request) bool {
+func (p *Proxy) authorize(w http.ResponseWriter, r *http.Request) bool {
 	path := r.URL.Path
 	switch {
 	case r.Method == http.MethodPost && (path == "/v1/responses" || path == "/v1/responses/compact" || probeOnly(path)):
@@ -39,7 +39,7 @@ func (p *proxy) authorize(w http.ResponseWriter, r *http.Request) bool {
 
 // Construct a new request to a fixed origin. Host, cookies and other client
 // headers outside the allowlist are never forwarded.
-func (p *proxy) prepareRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) (*http.Request, *connectionProbe) {
+func (p *Proxy) prepareRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) (*http.Request, *connectionProbe) {
 	path := r.URL.Path
 	req, err := http.NewRequestWithContext(ctx, r.Method, upstream.BaseURL+path, nil)
 	if err != nil {

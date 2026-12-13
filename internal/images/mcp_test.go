@@ -36,7 +36,7 @@ func newImageClient(t *testing.T, generate func(context.Context, imageArgs) (str
 		_ = out.Close()
 	})
 	go func() {
-		err := serveImageMCP(ctx, stdin, stdout, generate)
+		err := serveImageMCP(ctx, stdin, stdout, generate, nil)
 		_ = stdout.Close()
 		done <- err
 	}()
@@ -210,5 +210,42 @@ func TestImageMCPCancelAndDisconnect(t *testing.T) {
 func TestOfflineSelfCheck(t *testing.T) {
 	if !SelfCheck() {
 		t.Fatal("in-memory MCP handshake and tool discovery failed")
+	}
+}
+
+func TestImageMCPReadyLifetime(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  int
+	}{
+		{"no initialize", []string{mcpReady}, 0},
+		{"out of order", []string{mcpReady, mcpInit}, 0},
+		{"invalid notification", []string{mcpInit, `{"jsonrpc":"2.0","method":"notifications/initialized","params":1}`}, 0},
+		{"one session", []string{mcpInit, mcpReady, mcpReady, mcpPing}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var output strings.Builder
+			var opened, closed int
+			onReady := func() func() {
+				opened++
+				if !strings.Contains(output.String(), `"protocolVersion"`) || strings.Contains(output.String(), `"ping"`) {
+					t.Error("ready must follow the initialize reply and precede ping")
+				}
+				return func() {
+					closed++
+					if !strings.Contains(output.String(), `"ping"`) {
+						t.Error("released before the last reply")
+					}
+				}
+			}
+			input := strings.NewReader(strings.Join(tc.lines, "\n"))
+			if err := serveImageMCP(context.Background(), input, &output, nil, onReady); err != nil {
+				t.Fatal(err)
+			}
+			if opened != tc.want || closed != tc.want {
+				t.Fatalf("opened %d, closed %d, want %d each", opened, closed, tc.want)
+			}
+		})
 	}
 }

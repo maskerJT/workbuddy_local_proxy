@@ -114,7 +114,7 @@ func TestDiagnosticNoSecretsOrStats(t *testing.T) {
 			return res, nil
 		}))
 		p.record("responses", 502, 1, "network")
-		before := p.snapshot()
+		before := p.Snapshot()
 		for _, site := range []string{"same-origin", ""} {
 			r := diagnosticRequest()
 			if site == "" {
@@ -131,7 +131,7 @@ func TestDiagnosticNoSecretsOrStats(t *testing.T) {
 				t.Fatalf("%+v: unexpected diagnostic %d %s", tc, w.Code, w.Body.String())
 			}
 		}
-		if p.snapshot() != before || calls != 2 {
+		if p.Snapshot() != before || calls != 2 {
 			t.Fatal("diagnostic altered counters or followed redirects")
 		}
 	}

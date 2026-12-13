@@ -27,15 +27,7 @@ func serveChat(ctx context.Context, opts options, out io.Writer) error {
 	defer listener.Close()
 	transport := upstream.Transport(opts.proxyPort)
 	defer transport.CloseIdleConnections()
-	server := &http.Server{
-		Handler:           chat.New(host, transport, opts.proxyPort),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       2 * time.Minute,
-		WriteTimeout:      chat.MaxDuration + time.Minute,
-		IdleTimeout:       90 * time.Second,
-		MaxHeaderBytes:    1 << 20,
-		ErrorLog:          log.New(io.Discard, "", 0),
-	}
+	server := localServer(chat.New(host, transport, opts.proxyPort))
 	page := "http://" + host + "/"
 	fmt.Fprintln(out, "WorkBuddy Local Proxy", buildinfo.Version, "· 离线自检通过")
 	fmt.Fprintf(out, "配置和运行状态   %s\nWorkBuddy 地址   %sv1\n", page, page)
@@ -61,4 +53,16 @@ func serveChat(ctx context.Context, opts options, out io.Writer) error {
 		}
 	}
 	return nil
+}
+
+func localServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+		WriteTimeout:      chat.MaxDuration + time.Minute,
+		IdleTimeout:       90 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+		ErrorLog:          log.New(io.Discard, "", 0),
+	}
 }
