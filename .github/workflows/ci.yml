@@ -86,8 +86,10 @@ jobs:
 
       - name: Verify Windows image connector discovery without a credential
         if: runner.os == 'Windows'
-        shell: pwsh
+        shell: powershell
         run: |
+          $OutputEncoding = [Text.UTF8Encoding]::new($false)
+          [Console]::OutputEncoding = $OutputEncoding
           $exe = (Resolve-Path .\workbuddy-local-proxy.exe).Path
           $config = (& $exe -image-config | Out-String) | ConvertFrom-Json
           $server = $config.mcpServers.'openai-images'
@@ -100,6 +102,8 @@ jobs:
             '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
             '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"openai_generate_image","arguments":{"prompt":""}}}'
           )
+          $prefix = ($requests | python -c "import sys; print(sys.stdin.buffer.read(8).hex())")
+          Write-Host "MCP test fixture starts with $prefix"
           $responses = @($requests | & $exe -image-mcp)
           if ($LASTEXITCODE -ne 0 -or $responses.Count -ne 3) { throw 'Unexpected stdout or exit code' }
           $hello = $responses[0] | ConvertFrom-Json
