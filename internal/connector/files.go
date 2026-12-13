@@ -9,24 +9,24 @@ import (
 )
 
 const (
-	dir     = ".workbuddy"
 	file    = "mcp.json"
 	maxSize = 4 << 20
 )
 
 // Inspect reads without creating files or directories.
-func Inspect(home, executable string, proxyPort int) State {
-	return check(home, executable, proxyPort, false)
+func (p Profile) Inspect(home, executable string, proxyPort int) State {
+	return p.check(home, executable, proxyPort, false)
 }
 
 // Register adds a missing connector only. Re-running it never replaces an
 // existing connector, even one that is disabled or points to an older path.
-func Register(home, executable string, proxyPort int) State {
-	return check(home, executable, proxyPort, true)
+func (p Profile) Register(home, executable string, proxyPort int) State {
+	return p.check(home, executable, proxyPort, true)
 }
 
-func check(home, executable string, port int, register bool) State {
-	if !filepath.IsAbs(home) || filepath.Clean(home) != home || !filepath.IsAbs(executable) || !utf8.ValidString(executable) ||
+func (p Profile) check(home, executable string, port int, register bool) State {
+	dir := p.directory()
+	if dir == "" || !filepath.IsAbs(home) || filepath.Clean(home) != home || !filepath.IsAbs(executable) || !utf8.ValidString(executable) ||
 		port < 0 || port > 65535 || filepath.Clean(executable) != executable {
 		return Unavailable
 	}

@@ -1,12 +1,12 @@
 # 开发和发布
 
-v0.4.0 的 Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更新版本，依赖 `github.com/Microsoft/go-winio` 和 `golang.org/x/sys`，版本由 `go.mod` 和 `go.sum` 固定。用户运行发布包无需安装 Go 或额外运行时。macOS 和 Linux 可使用命令行聊天代理。
+v0.4.1 的 Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更新版本，依赖 `github.com/Microsoft/go-winio` 和 `golang.org/x/sys`，版本由 `go.mod` 和 `go.sum` 固定。用户运行发布包无需安装 Go 或额外运行时。macOS 和 Linux 可使用命令行聊天代理。
 
 | 位置 | 职责 |
 | --- | --- |
 | 项目根目录、`internal/appicon` | 桌面窗口、图标、命令行解析、本机服务生命周期、尝试打开 WorkBuddy |
 | `internal/chat` | 检查请求、转发、修正 JSON 和 SSE，提供统计与可选状态页 |
-| `internal/connector` | 检查用户级 MCP 配置，用户同意后仅补充缺失的 `openai-images` |
+| `internal/connector` | 识别 `.workbuddy` 和 `.workbuddy-ai`，在选定的用户目录中经确认补充缺失的 `openai-images` |
 | `internal/bridge` | Windows 本机命名管道，核对两端进程用户和程序路径，传递生图请求与结果 |
 | `internal/images` | MCP stdio、握手状态、会话密钥、独立凭据、生图确认及 PNG 保存 |
 | `internal/upstream`、`internal/buildinfo` | 官方上游地址、网络策略、脱敏错误类别及版本号 |

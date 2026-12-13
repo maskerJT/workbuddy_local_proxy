@@ -4,7 +4,10 @@ WorkBuddy Local Proxy    |    Windows 桌面版
    双击 WorkBuddy Proxy.exe，保留窗口即可。系统 TUN 可以照常使用。
    程序会尝试打开 WorkBuddy。未找到时，请手动打开客户端。
 
-2. 首次出现添加生图工具提示时，选择“是”。
+2. 程序自动识别 .workbuddy-ai 和 .workbuddy。若出现目录选择框，核对路径。
+   “是”对应 .workbuddy-ai，“否”对应 .workbuddy，“取消”不修改。
+   以 WorkBuddy 的“添加 MCP 服务器”页面显示的配置文件路径为准。
+   确认路径后，同意添加生图工具。也可点“检查配置”重新选择目录。
    只补充用户级配置中缺失的 openai-images，不会覆盖已有连接器。
    如果旧版连接器指向其他位置，点“复制配置”并在 WorkBuddy 内更新。
    工具没有出现时请重新打开 WorkBuddy，启用该连接器和工具调用。

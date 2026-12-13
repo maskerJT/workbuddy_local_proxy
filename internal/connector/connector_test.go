@@ -21,7 +21,7 @@ func fixture(t *testing.T) (home, executable, path string) {
 	home = t.TempDir()
 	executable = filepath.Join(home, "WorkBuddy Proxy.exe")
 	put(t, executable, "fake desktop")
-	return home, executable, filepath.Join(home, dir, file)
+	return home, executable, filepath.Join(home, Standard.RelativePath())
 }
 
 func readText(t *testing.T, path string) string {
@@ -36,13 +36,13 @@ func readText(t *testing.T, path string) string {
 func TestRegister(t *testing.T) {
 	for _, port := range []int{0, 7890} {
 		home, exe, path := fixture(t)
-		if Inspect(home, exe, port) != Missing {
+		if Standard.Inspect(home, exe, port) != Missing {
 			t.Fatal("not missing")
 		}
 		if _, err := os.Lstat(filepath.Dir(path)); !os.IsNotExist(err) {
 			t.Fatal("Inspect created a directory")
 		}
-		if Register(home, exe, port) != Ready || Inspect(home, exe, port) != Ready {
+		if Standard.Register(home, exe, port) != Ready || Standard.Inspect(home, exe, port) != Ready {
 			t.Fatal("not ready")
 		}
 		before := readText(t, path)
@@ -60,7 +60,7 @@ func TestRegister(t *testing.T) {
 		if got.Type != "stdio" || got.Command != exe || strings.Join(got.Args, " ") != args {
 			t.Fatal("wrong command")
 		}
-		if Register(home, exe, port) != Ready || Register(home, exe, 1999) != Conflict ||
+		if Standard.Register(home, exe, port) != Ready || Standard.Register(home, exe, 1999) != Conflict ||
 			readText(t, path) != before {
 			t.Fatal("overwrote existing connector")
 		}
@@ -75,8 +75,8 @@ func TestMerge(t *testing.T) {
 			t.Fatal(err)
 		}
 		put(t, path, input)
-		if Inspect(home, exe, 0) != Missing || readText(t, path) != input ||
-			Register(home, exe, 0) != Ready || Inspect(home, exe, 0) != Ready {
+		if Standard.Inspect(home, exe, 0) != Missing || readText(t, path) != input ||
+			Standard.Register(home, exe, 0) != Ready || Standard.Inspect(home, exe, 0) != Ready {
 			t.Fatal("merge failed")
 		}
 		if !strings.Contains(readText(t, path), other) {
@@ -102,7 +102,7 @@ func TestRefuseUnsafeInput(t *testing.T) {
 		strings.Repeat("[", 80) + strings.Repeat("]", 80),
 	} {
 		put(t, path, data)
-		if got := Register(home, exe, 0); (got != Conflict && got != Unavailable) || readText(t, path) != data {
+		if got := Standard.Register(home, exe, 0); (got != Conflict && got != Unavailable) || readText(t, path) != data {
 			t.Fatalf("unsafe input accepted: %q", data)
 		}
 	}
@@ -110,11 +110,11 @@ func TestRefuseUnsafeInput(t *testing.T) {
 		encoded, _ := json.Marshal(desired(exe, 0))
 		data := `{"mcpServers":{"openai-images":{` + opt + "," + string(encoded[1:]) + "}}"
 		put(t, path, data)
-		if got := Register(home, exe, 0); (got != Conflict && got != Unavailable) || readText(t, path) != data {
+		if got := Standard.Register(home, exe, 0); (got != Conflict && got != Unavailable) || readText(t, path) != data {
 			t.Fatal("ambiguous entry accepted")
 		}
 	}
-	if Register(home, "x", 0) != Unavailable || Register(home, exe, -1) != Unavailable || Register("", exe, 1) != Unavailable {
+	if Standard.Register(home, "x", 0) != Unavailable || Standard.Register(home, exe, -1) != Unavailable || Standard.Register("", exe, 1) != Unavailable {
 		t.Fatal("invalid arguments")
 	}
 }
@@ -125,12 +125,12 @@ func TestLegacyAliases(t *testing.T) {
 	b := filepath.Join(home, "workbuddy-local-proxy.exe")
 	put(t, a, "one")
 	put(t, b, "one")
-	if Register(home, a, 0) != Ready || Inspect(home, b, 0) != Ready {
+	if Standard.Register(home, a, 0) != Ready || Standard.Inspect(home, b, 0) != Ready {
 		t.Fatal("matching legacy alias")
 	}
 	before := readText(t, path)
 	put(t, b, "two")
-	if Register(home, b, 0) != Conflict || Register(home, exe, 0) != Conflict || readText(t, path) != before {
+	if Standard.Register(home, b, 0) != Conflict || Standard.Register(home, exe, 0) != Conflict || readText(t, path) != before {
 		t.Fatal("different binary accepted")
 	}
 }
@@ -158,7 +158,7 @@ func TestLinks(t *testing.T) {
 			if err != nil {
 				t.Skip("links unavailable")
 			}
-			if Register(home, exe, 0) != Unavailable || readText(t, target) != "{}" || readText(t, path) != "{}" {
+			if Standard.Register(home, exe, 0) != Unavailable || readText(t, target) != "{}" || readText(t, path) != "{}" {
 				t.Fatal("link followed")
 			}
 		})
@@ -170,7 +170,7 @@ func TestConcurrentEdit(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	root, err := os.OpenRoot(filepath.Join(home, dir))
+	root, err := os.OpenRoot(filepath.Join(home, Standard.directory()))
 	if err != nil {
 		t.Fatal(err)
 	}

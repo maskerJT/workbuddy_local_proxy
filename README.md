@@ -12,10 +12,12 @@
 
 *上图为 Windows 自动化测试窗口，使用模拟客户端完成握手，未执行付费请求。*
 
+**从 v0.4.0 升级**　先退出旧版并断开本工具的连接器，把新版放回原位置。若生图仍未连接，点「检查配置」或「接入生图」。目录选择框中「是」对应 `.workbuddy-ai`，「否」对应 `.workbuddy`，「取消」不更改配置。添加后重新打开 WorkBuddy。
+
 ## 首次使用
 
 1. 把下载的 EXE 放到固定文件夹，保留文件名。关闭旧版聊天代理，双击新版。已有 TUN 保持开启即可。应用会尝试打开本机 WorkBuddy，找不到时请手动打开。
-2. 首次提示添加生图工具时选择「是」。应用只会在当前用户的 [WorkBuddy MCP 配置](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) 里新增缺失的 `openai-images`。原有配置不会被覆盖。旧版连接器指向其他目录时，请点「复制配置」，在 WorkBuddy 更新原连接器，必要时重启客户端。
+2. 核对提示中的配置路径，确认添加生图工具。应用只会在当前用户的 [WorkBuddy MCP 配置](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) 里新增缺失的 `openai-images`。应用会识别 `.workbuddy-ai` 和 `.workbuddy`。同时存在两个目录或无法判断时，按客户端「添加 MCP 服务器」显示的文件路径选择。原有配置不会被覆盖。旧版连接器指向其他目录时，请点「复制配置」，在 WorkBuddy 更新原连接器，必要时重启客户端。
 3. 在 WorkBuddy 的自定义模型里填 `http://127.0.0.1:8765/v1`、`gpt-6.2-sol` 和自己的 OpenAI API Key。打开 **OpenAI Responses API** 和工具调用，关闭自定义协议。原来已经能聊天的用户保留原设置。
 4. 新建本地对话，选择该模型并启用连接器，先发一句“只回复 OK”。看到「正在复用本次聊天密钥」和 MCP「已连接」后，就可以发下面的指令。
 

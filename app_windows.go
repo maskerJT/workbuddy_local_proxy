@@ -45,6 +45,7 @@ type desktop struct {
 	session                      images.Session
 	status                       chat.Status
 	mode                         images.Mode
+	profile                      connector.Profile
 	config                       connector.State
 	connected, checking, running bool
 	notice                       string
@@ -96,7 +97,8 @@ func runDesktop() {
 	server := localServer(a.proxy)
 	defer server.Close()
 	go func() { defer close(a.stopped); _ = server.Serve(ln) }()
-	a.config = a.inspect()
+	a.profile = connector.Detect(a.home)
+	a.config = a.inspect(a.profile)
 	a.mode = a.session.Mode()
 	a.status = a.proxy.Snapshot()
 	a.connected = images.Connected(0)
@@ -106,12 +108,21 @@ func runDesktop() {
 	}
 }
 
-func (a *desktop) inspect() connector.State {
-	state := connector.Inspect(a.home, a.exe, 0)
+func (a *desktop) inspect(profile connector.Profile) connector.State {
+	if profile == connector.Both {
+		if a.inspect(connector.AI) == connector.Ready && a.inspect(connector.Standard) == connector.Ready {
+			return connector.Ready
+		}
+		return connector.Missing
+	}
+	if profile == connector.Unknown {
+		return connector.Missing
+	}
+	state := profile.Inspect(a.home, a.exe, 0)
 	if state == connector.Conflict && filepath.Base(a.exe) == appTitle+".exe" {
 		// Earlier versions registered the console build from this directory.
 		for _, name := range []string{"workbuddy-local-proxy.exe", "wbproxy.exe"} {
-			if connector.Inspect(a.home, filepath.Join(filepath.Dir(a.exe), name), 0) == connector.Ready {
+			if profile.Inspect(a.home, filepath.Join(filepath.Dir(a.exe), name), 0) == connector.Ready {
 				return connector.Ready
 			}
 		}
@@ -119,28 +130,43 @@ func (a *desktop) inspect() connector.State {
 	return state
 }
 
-func (a *desktop) connect() {
-	a.config = a.inspect()
+func (a *desktop) connect(choose bool) {
+	profile := connector.Detect(a.home)
+	if choose || profile == connector.Both || profile == connector.Unknown {
+		// Never guess based on a stale v0.4.0 registration, or write to both.
+		switch question(a.hwnd, "请选择 WorkBuddy 的 MCP 配置目录。请以客户端「添加 MCP 服务器」里的文件路径为准。\n\n是     WorkBuddy AI     "+connector.AI.RelativePath()+"\n否     WorkBuddy          "+connector.Standard.RelativePath()+"\n取消  暂不配置", 0x223) {
+		case 6:
+			profile = connector.AI
+		case 7:
+			profile = connector.Standard
+		default:
+			a.notice = "未更改配置。核对客户端的 MCP 文件路径后可再试。"
+			return
+		}
+	}
+	a.profile = profile
+	a.config = a.inspect(profile)
+	target := profile.RelativePath()
 	switch a.config {
 	case connector.Missing:
-		if !ask(a.hwnd, "要给 WorkBuddy 添加本机生图工具吗？\n\n在当前用户的 .workbuddy\\mcp.json 中新增 openai-images，使用此程序。配置不含密钥，已有连接器不会被覆盖。\n\nApp 默认在内存中复用聊天密钥，可随时关闭。付费生图前会弹窗确认。") {
+		if question(a.hwnd, "要给 WorkBuddy 添加本机生图工具吗？\n\n在当前用户的 "+target+" 中新增 openai-images，使用此程序。配置不含密钥，已有连接器不会被覆盖。\n\nApp 默认在内存中复用聊天密钥，可随时关闭。付费生图前会弹窗确认。", 0x24) != 6 {
 			a.notice = "未添加连接器。稍后可以点击「接入生图」。"
 			return
 		}
-		a.config = connector.Register(a.home, a.exe, 0)
+		a.config = profile.Register(a.home, a.exe, 0)
 		if a.config == connector.Ready {
-			a.notice = "已添加生图连接器。如果工具未出现，请重新打开 WorkBuddy。"
+			a.notice = "已写入 " + target + "。若未生效，请重启 WorkBuddy。"
 			return
 		}
 	case connector.Ready:
-		a.notice = "连接器已配置。在 WorkBuddy 新建对话并启用 openai-images。"
+		a.notice = "已检查 " + target + "，请启用 openai-images。"
 		return
 	}
-	a.notice = "已保留原配置。请复制配置，在 WorkBuddy 的自定义连接器中核对。"
+	a.notice = "已保留 " + target + "。请核对同名连接器及文件权限。"
 }
 
 func (a *desktop) launch() {
-	if !openWorkBuddy() {
+	if !openWorkBuddy(a.profile == connector.AI) {
 		a.notice = "未找到 WorkBuddy。请自行打开客户端，选择自定义 GPT 模型。"
 	}
 }
@@ -160,7 +186,7 @@ func (a *desktop) clicked(id int) {
 			a.notice = "无法定位本机程序。"
 			break
 		}
-		a.copy(config, "已复制无密钥的 JSON。请在 WorkBuddy → 连接器 → 自定义连接器中粘贴。")
+		a.copy(config, "已复制 JSON。请在「添加 MCP 服务器」中合并，保留原有配置。")
 	case shareID:
 		switch a.session.Mode() {
 		case images.Independent, images.Changed:
@@ -171,7 +197,7 @@ func (a *desktop) clicked(id int) {
 			a.notice = "已清除本次复用的密钥。独立模式仅使用原先保存的生图凭据。"
 		}
 	case connectID:
-		a.connect()
+		a.connect(a.config != connector.Missing || a.connected)
 	case folderID:
 		if !openFolder(a.home) {
 			a.notice = "尚无图片。首张图片会保存到用户目录的 WorkBuddy Images。"

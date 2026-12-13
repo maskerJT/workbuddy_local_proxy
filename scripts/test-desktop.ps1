@@ -1,19 +1,24 @@
 # Use a fresh, synthetic profile in an isolated Windows runner. Do not log
 # clipboard data, prompts or credentials. The only screenshot is our test app.
-if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Desktop smoke test needs an isolated runner' }
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+  throw 'Desktop smoke test needs a GitHub-hosted Windows runner'
+}
 $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path -LiteralPath '.\WorkBuddy Proxy.exe').Path
-if ($env:DESKTOP_TEST_VARIANT -eq 'portable') {
+$portable = $env:DESKTOP_TEST_VARIANT -eq 'portable'
+if ($portable) {
   $exe = (Copy-Item -LiteralPath $exe -Destination '.\WorkBuddy-Proxy-x64.exe' -PassThru).FullName
 }
 $profileDir = Join-Path $env:RUNNER_TEMP ('desktop-' + [guid]::NewGuid())
-$settings = Join-Path $profileDir '.workbuddy'
+$settings = Join-Path $profileDir ($portable ? '.workbuddy-ai' : '.workbuddy')
+$otherSettings = Join-Path $profileDir ($portable ? '.workbuddy' : '.workbuddy-ai')
 [void][IO.Directory]::CreateDirectory($settings)
 $mcpFile = Join-Path $settings 'mcp.json'
 @{mcpServers=@{'openai-images'=@{type='stdio';command=$exe;args=@('-image-mcp')}}} |
   ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $mcpFile -Encoding utf8NoBOM
 $initial = (Get-FileHash -LiteralPath $mcpFile).Hash
-$client = Join-Path $profileDir 'Programs\WorkBuddy\WorkBuddy.exe'
+$clientName = $portable ? 'WorkBuddy AI' : 'WorkBuddy'
+$client = Join-Path $profileDir "Programs\$clientName\$clientName.exe"
 [void][IO.Directory]::CreateDirectory((Split-Path $client))
 go build -ldflags="-H=windowsgui" -o "$client" ./scripts/testdata/workbuddy.go
 if ($LASTEXITCODE -ne 0) { throw 'Client fixture build failed' }
@@ -23,6 +28,7 @@ using System;
 using System.Runtime.InteropServices;
 public static class DesktopTest {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string name,string title);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd,uint cmd);
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd,int id);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,uint flags);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd,out RECT area);
@@ -60,17 +66,33 @@ function Capture-Window($handle) {
   $bm.Save((Join-Path $pwd 'window.png'),[Drawing.Imaging.ImageFormat]::Png)
   $bm.Dispose()
 }
-$gui = Start-TestApp $false
-try {
+function Assert-TestWindow([IntPtr]$handle) {
+  [uint32]$owner = 0
+  [void][DesktopTest]::GetWindowThreadProcessId($handle,[ref]$owner)
+  if ($gui.HasExited -or $owner -ne $gui.Id) { throw 'Unexpected test window owner' }
+}
+function Send-TestMessage([IntPtr]$handle, [uint32]$message) {
+  Assert-TestWindow $handle
+  if (![DesktopTest]::PostMessage($handle,$message,0,0)) { throw 'Test window message failed' }
+}
+function Wait-TestWindow {
   $limit = (Get-Date).AddSeconds(15)
   do {
     if ($gui.HasExited) { throw "App exited with $($gui.ExitCode)" }
     Start-Sleep -Milliseconds 250
     $hwnd = [DesktopTest]::FindWindow('WorkBuddyLocalProxy.Desktop','WorkBuddy Proxy')
   } until ($hwnd -ne [IntPtr]::Zero -or (Get-Date) -gt $limit)
-  [uint32]$owner = 0
-  [void][DesktopTest]::GetWindowThreadProcessId($hwnd,[ref]$owner)
-  if ($owner -ne $gui.Id) { throw 'Missing desktop window' }
+  Assert-TestWindow $hwnd
+  return $hwnd
+}
+function Stop-TestApp($hwnd) {
+  Send-TestMessage $hwnd 16
+  if (!$gui.WaitForExit(7000) -or $gui.ExitCode -ne 0) { throw 'App did not exit cleanly' }
+  if (Test-Path -LiteralPath $otherSettings) { throw 'Created a second WorkBuddy profile' }
+}
+$gui = Start-TestApp $false
+try {
+  $hwnd = Wait-TestWindow
   $limit = (Get-Date).AddSeconds(6)
   while (!(Test-Path -LiteralPath (Join-Path $profileDir 'client-started'))) {
     if ((Get-Date) -gt $limit) { throw 'Client did not start automatically' }
@@ -94,21 +116,54 @@ try {
       throw "Unexpected pre-chat error. $($result.result.content[0].text)"
     }
     Start-Sleep -Milliseconds 1600
+    Assert-TestWindow $hwnd
     Capture-Window $hwnd
     # Exercise the native clipboard and ensure the toggle revokes reuse.
     $copy = [DesktopTest]::GetDlgItem($hwnd,102)
     $toggle = [DesktopTest]::GetDlgItem($hwnd,106)
     if (!$copy -or !$toggle) { throw 'Native controls missing' }
-    [void][DesktopTest]::PostMessage($copy,245,0,0)
+    Send-TestMessage $copy 245
     Start-Sleep -Milliseconds 500
     if ((Get-Clipboard -Raw) -ne 'http://127.0.0.1:8765/v1') { throw 'Copy endpoint failed' }
-    [void][DesktopTest]::PostMessage($toggle,245,0,0)
+    Send-TestMessage $toggle 245
     Start-Sleep -Milliseconds 500
-    [void][DesktopTest]::PostMessage($toggle,245,0,0)
+    Send-TestMessage $toggle 245
     $proc.StandardInput.Close()
     if (!$proc.WaitForExit(5000)) { throw 'MCP process did not exit' }
   } finally { if (!$proc.HasExited) { $proc.Kill() } }
   if ($initial -cne (Get-FileHash -LiteralPath $mcpFile).Hash) { throw 'Existing settings changed' }
-  [void][DesktopTest]::PostMessage($hwnd,16,0,0)
-  if (!$gui.WaitForExit(7000) -or $gui.ExitCode -ne 0) { throw 'App did not exit cleanly' }
+  Stop-TestApp $hwnd
 } finally { if (!$gui.HasExited) { $gui.Kill() } }
+
+# Reuse only the synthetic portable profile. Exercise the real registration
+# prompt before any MCP process exists. Never send keys to the foreground.
+if ($portable) {
+  $fixture = '{"mcpServers":{"other":{"type":"stdio","command":"fixture.exe","args":["keep"]}}}'
+  Set-Content -LiteralPath $mcpFile -Value $fixture -Encoding utf8NoBOM
+  $gui = Start-TestApp $false
+  try {
+    $hwnd = Wait-TestWindow
+    $limit = (Get-Date).AddSeconds(8)
+    do {
+      Start-Sleep -Milliseconds 100
+      $dialog = [DesktopTest]::FindWindow('#32770','WorkBuddy Proxy')
+      if ((Get-Date) -gt $limit) { throw 'Registration prompt missing' }
+    } until ($dialog -ne [IntPtr]::Zero)
+    Assert-TestWindow $dialog
+    if ([DesktopTest]::GetWindow($dialog,4) -ne $hwnd) { throw 'Unexpected dialog owner' } # GW_OWNER
+    $yes = [DesktopTest]::GetDlgItem($dialog,6) # IDYES
+    Send-TestMessage $yes 245 # BM_CLICK
+    $limit = (Get-Date).AddSeconds(8)
+    do {
+      Start-Sleep -Milliseconds 100
+      $servers = (Get-Content -LiteralPath $mcpFile -Raw | ConvertFrom-Json).mcpServers
+      if ((Get-Date) -gt $limit) { throw 'Registration did not update the existing profile' }
+    } until ($servers.'openai-images')
+    $added = $servers.'openai-images'
+    if ($added.command -ne $exe -or $added.type -ne 'stdio' -or $added.args.Count -ne 1 -or $added.args[0] -ne '-image-mcp' -or
+        $servers.other.command -ne 'fixture.exe' -or $servers.other.type -ne 'stdio' -or $servers.other.args[0] -ne 'keep') {
+      throw 'Unexpected registration or damaged existing MCP settings'
+    }
+    Stop-TestApp $hwnd
+  } finally { if (!$gui.HasExited) { $gui.Kill() } }
+}

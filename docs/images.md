@@ -4,7 +4,7 @@ Windows 版通过本地 MCP 连接器 `openai-images` 提供工具 `openai_gener
 
 ## 第一次使用
 
-1. 双击 **WorkBuddy Local Proxy** 桌面快捷方式或解压目录里的 **`WorkBuddy Proxy.exe`**。首次提示添加连接器时，核对后选择同意。程序仅在 [WorkBuddy 用户级配置](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) `%USERPROFILE%\.workbuddy\mcp.json` 中补充缺失的 `openai-images`，保留其他配置。该连接器可跨项目使用。
+1. 双击 **WorkBuddy Local Proxy** 桌面快捷方式或解压目录里的 **`WorkBuddy Proxy.exe`**。核对弹窗中的配置路径后同意添加。程序只在所选 [WorkBuddy 用户级配置](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) 中新增缺失的 `openai-images`，保留已有连接器。该连接器可跨项目使用。
 2. 桌面版每次启动默认开启 **本次复用**。按[聊天配置](chat.md)把 API Key 填在 WorkBuddy 的模型设置里。选中这个自定义模型，新建任务，先发一句“只回复你好，不用工具”，等窗口显示「正在复用本次聊天密钥」。之前的对话和点击「连接测试」都不能代替这一步。
 3. 在 WorkBuddy 中启用该连接器和工具调用。WorkBuddy 会按需启动 `-image-mcp` 子进程。桌面应用分别显示配置和 MCP 握手状态。只有完成握手的会话才显示已连接。查看工具列表不调用生图接口。
 4. 在本地对话中发送下面的请求。核对工具名及 Windows 弹窗中的模型、提示词预览和画幅。首次可以选“否”演练，此时不会提交生图请求。若另有 WorkBuddy 内置 ImageGen 的扣积分提示，请拒绝。
@@ -12,6 +12,18 @@ Windows 版通过本地 MCP 连接器 `openai-images` 提供工具 `openai_gener
 > 只调用一次 openai_generate_image，生成一张横版水彩雪山日出图，返回文件路径。如果工具不可用或失败，请停止，不要自动重试或使用内置 ImageGen。
 
 生成后可从桌面应用打开图片目录，也可在文件资源管理器中打开 **`%USERPROFILE%\WorkBuddy Images`** 取图。工具只向对话返回文件绝对路径，其中可能含 Windows 用户名。
+
+### 核对配置目录
+
+v0.4.1 起会检查当前 Windows 用户主目录下的两个目录。若只有一个，启动时自动选中它。若两个都有或无法判断，按 WorkBuddy 的「添加 MCP 服务器」页面中显示的路径选择。点「检查配置」也可以重新选择。
+
+| 客户端显示的文件路径 | 目录选择框中的选项 |
+| --- | --- |
+| `%USERPROFILE%\.workbuddy-ai\mcp.json` | 是，WorkBuddy AI |
+| `%USERPROFILE%\.workbuddy\mcp.json` | 否，WorkBuddy |
+| 不确定或都不匹配 | 取消，不写入 |
+
+选择目录后，若缺少连接器，仍需确认一次添加操作。v0.4.0 只检查了 `.workbuddy`，升级后可在正确的目录补充配置，无需删除旧文件。只在一个目录添加，不把其他工具或凭据复制到另一个目录。重启 WorkBuddy 后检查 MCP 状态。
 
 ### 如果没有自动添加
 

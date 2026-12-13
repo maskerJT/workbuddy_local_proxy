@@ -2,4 +2,4 @@
 
 package main
 
-func openWorkBuddy() bool { return false }
+func openWorkBuddy(preferAI bool) bool { return false }

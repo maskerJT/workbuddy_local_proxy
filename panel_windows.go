@@ -84,7 +84,10 @@ func (a *desktop) paint(hwnd uintptr) {
 	c.text(52, 297, 392, 28, 2, ink, "生图 MCP")
 	c.pill(297, imageState, a.connected)
 	c.text(52, 329, 540, 24, 0, muted, mode)
-	tip := "请在 WorkBuddy 的连接器中启用 openai-images。"
+	tip := "请核对 MCP 配置目录，启用 openai-images。"
+	if path := a.profile.RelativePath(); path != "" {
+		tip = "配置文件   " + path + "    ·    请启用 openai-images"
+	}
 	if a.connected {
 		tip = "已完成本机握手。请在对话中指定 openai_generate_image。"
 	}

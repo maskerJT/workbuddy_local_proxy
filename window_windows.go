@@ -67,12 +67,12 @@ func alert(hwnd uintptr, s string) {
 	runtime.KeepAlive(body)
 	runtime.KeepAlive(title)
 }
-func ask(hwnd uintptr, s string) bool {
+func question(hwnd uintptr, s string, flags uintptr) uintptr {
 	body, title := wide(s), wide(appTitle)
-	yes := user("MessageBoxW", hwnd, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), 0x24) == 6
+	choice := user("MessageBoxW", hwnd, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), flags)
 	runtime.KeepAlive(body)
 	runtime.KeepAlive(title)
-	return yes
+	return choice
 }
 func activateExisting() bool {
 	class := wide(windowClass)
@@ -228,7 +228,7 @@ func (a *desktop) dispatch(hwnd, msg, wp, lp uintptr) uintptr {
 	switch msg {
 	case 0x8001: // Start the client only after the one-time registration decision.
 		if a.config == connector.Missing && !a.connected {
-			a.connect()
+			a.connect(false)
 		}
 		a.launch()
 		a.refresh(true)
