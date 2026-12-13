@@ -1,4 +1,4 @@
-package main
+package images
 
 import (
 	"bytes"
@@ -7,12 +7,25 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+type mockTransport func(*http.Request) (*http.Response, error)
+
+func (m mockTransport) RoundTrip(r *http.Request) (*http.Response, error) { return m(r) }
+
+func response(code int, media, content string) *http.Response {
+	return &http.Response{
+		StatusCode: code,
+		Header:     http.Header{"Content-Type": {media}},
+		Body:       io.NopCloser(strings.NewReader(content)),
+	}
+}
 
 const fakeImageToken = "sk-" + "local-test-only"
 
@@ -149,5 +162,58 @@ func TestImageErrorsDoNotRetryOrLeak(t *testing.T) {
 		if files, e := os.ReadDir(filepath.Join(home, imageFolder)); e != nil || len(files) != 0 {
 			t.Fatal("left a broken file", status)
 		}
+	}
+}
+
+func TestImageConfigPort(t *testing.T) {
+	for _, port := range []int{-1, 65536} {
+		if _, err := Config(port); err == nil {
+			t.Fatal("invalid proxy port accepted")
+		}
+	}
+	path, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload, err := Config(1234); err != nil || payload != imageConfig(path, 1234) {
+		t.Fatal("expected the executable that was actually started")
+	}
+}
+
+func TestCanceledGenerationDoesNotPublish(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, imageFolder)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	g := testImageGenerator(home, mockTransport(func(*http.Request) (*http.Response, error) {
+		before, err := os.ReadDir(dir)
+		if err != nil || len(before) != 1 || filepath.Ext(before[0].Name()) != ".part" {
+			t.Fatal("writability check should use only a staging file")
+		}
+		cancel()
+		return nil, context.Canceled
+	}))
+	if path, err := g.generate(ctx, imageArgs{Prompt: "test"}); path != "" || err == nil {
+		t.Fatal("unexpected cancellation result")
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatal("canceled request left a partial file")
+	}
+}
+
+func TestPublishImageNeverOverwrites(t *testing.T) {
+	dir := t.TempDir()
+	temp, name := filepath.Join(dir, "new.part"), filepath.Join(dir, "old.png")
+	if err := os.WriteFile(temp, []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishImage(temp, name); err == nil {
+		t.Fatal("published over an existing image")
+	}
+	if data, err := os.ReadFile(name); err != nil || string(data) != "old" {
+		t.Fatal("existing image changed")
 	}
 }

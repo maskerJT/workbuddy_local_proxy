@@ -2,32 +2,12 @@ package main
 
 import (
 	"bufio"
-	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net"
-	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 )
-
-var errProxyRejected = errors.New("local proxy rejected CONNECT")
-
-func outboundTransport(port int) *http.Transport {
-	t := directTransport()
-	if port != 0 {
-		t.Proxy = http.ProxyURL(&url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))})
-		t.OnProxyConnectResponse = func(_ context.Context, _ *url.URL, _ *http.Request, r *http.Response) error {
-			if r.StatusCode != http.StatusOK {
-				return errProxyRejected
-			}
-			return nil
-		}
-	}
-	return t
-}
 
 func validProxyPort(port, listener int) bool {
 	return port > 0 && port <= 65535 && port != listener

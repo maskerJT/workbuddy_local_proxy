@@ -103,7 +103,7 @@ footer { font-size: 13px; gap: 4px 12px }
       <p id="result" role="status"></p>
       <details id="guide">
         <summary>直连失败时，如何使用本机代理？</summary>
-        <p>若你的代理软件提供 HTTP 或混合端口，请先关闭黑色窗口，再双击同目录的 <code>Start-with-proxy.cmd</code>。</p>
+        <p>若你的代理软件提供 HTTP 或混合端口，请先关闭代理窗口。命令行用户运行 <code>wbproxy proxy</code>，ZIP 用户双击 <code>Start-with-proxy.cmd</code>。</p>
         <p>脚本会识别 Windows 中手动设置的本机代理，也可按提示输入端口。只使用你信任的代理软件提供的端口，不要填 8765。重启后再次检测网络。</p>
       </details>
     </div>
@@ -135,14 +135,14 @@ footer { font-size: 13px; gap: 4px 12px }
       <summary>用自己的 OpenAI API 生图 · 可选</summary>
       <p>生图工具独立运行，无需改动聊天代理或 TUN。每次生成 1 张 PNG，会消耗 OpenAI API 额度。</p>
       <ol>
-        <li>在 Windows 上将压缩包解压到固定目录，双击 <code>Setup-Images.cmd</code>。</li>
+        <li>命令行用户在另一个终端运行 <code>wbproxy images</code>，ZIP 用户双击 <code>Setup-Images.cmd</code>。</li>
         <li>只在本机向导的黑色窗口输入生图密钥。向导将密钥保存到当前用户的 Windows 凭据管理器，并把不含密钥的 MCP 配置复制到剪贴板。</li>
         <li>打开 WorkBuddy「连接器 → 自定义连接器」，粘贴并保存这段 JSON。新建对话后再复制下方示例发送。</li>
       </ol>
       <p>调用 <code>openai_generate_image</code> 时会弹出本机确认窗口。<strong>若 WorkBuddy 提示使用内置 ImageGen 扣积分，请拒绝。</strong></p>
       <textarea id="example" readonly rows="4" aria-label="生图示例指令" spellcheck="false">请只调用一次 openai_generate_image，生成一张水彩风格的雪山日出图。工具不可用或出错时请立即停止并告诉我原因，不使用内置生图，不自动重试。</textarea>
       <button type="button" data-for="example">复制示例指令</button>
-      <p class="note">图片保存在用户主目录下的 <code>WorkBuddy Images</code> 文件夹。双击 <code>Remove-Images-Key.cmd</code> 只会删除生图凭据。</p>
+      <p class="note">图片保存在用户主目录下的 <code>WorkBuddy Images</code> 文件夹。运行 <code>wbproxy remove-key</code> 或双击 <code>Remove-Images-Key.cmd</code> 可单独删除生图凭据。</p>
     </details>
   </section>
   <footer>

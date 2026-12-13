@@ -1,7 +1,9 @@
 name: Windows installer
 
 on:
+  # This job downloads a published tag. Run manually for a staged release.
   push:
+    branches: [main]
     paths: ['install.ps1', 'scripts/test-installer.ps1', '.github/workflows/installer.yml']
   pull_request:
     paths: ['install.ps1', 'scripts/test-installer.ps1', '.github/workflows/installer.yml']

@@ -1,4 +1,4 @@
-package main
+package upstream
 
 import (
 	"context"
@@ -45,13 +45,13 @@ func TestNetworkIssue(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wrapped := &url.Error{Op: "Post", URL: "https://private.invalid/?secret=fixture", Err: tc.err}
-			if got := networkIssue(wrapped); got != tc.want {
+			if got := Issue(wrapped); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
 	}
 	if runtime.GOOS == "windows" {
-		if networkIssue(socket(64)) != "network_reset" || networkIssue(socket(995)) != "network_canceled" {
+		if Issue(socket(64)) != "network_reset" || Issue(socket(995)) != "network_canceled" {
 			t.Fatal("Windows overlapped I/O error classification")
 		}
 	}

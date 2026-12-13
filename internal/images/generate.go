@@ -1,4 +1,4 @@
-package main
+package images
 
 import (
 	"bytes"
@@ -15,6 +15,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"workbuddy_local_proxy/internal/buildinfo"
+	"workbuddy_local_proxy/internal/upstream"
 )
 
 const (
@@ -74,40 +77,41 @@ func (g imageGenerator) generate(ctx context.Context, a imageArgs) (string, erro
 	}
 	key, err := g.credential()
 	if err != nil || !validImageKey(key) {
-		return "", errors.New("未找到可用的生图密钥。请在 Windows 上运行 Setup-Images.cmd，重新配置后再试。")
+		return "", errors.New("未找到可用的生图密钥。请在 Windows 上运行 wbproxy images 或 Setup-Images.cmd 重新配置。")
 	}
 	if !g.confirm(ctx, a) || ctx.Err() != nil {
 		return "", errors.New("生图未获本机授权或已取消，没有发送请求。")
 	}
-	// Reserve an exclusive, writable file before making a paid call. Never take
-	// a destination from the model or overwrite an existing image.
+	// Test writability before billing. A forced exit during the request or
+	// a partial write must never expose an empty or incomplete PNG.
 	dir := filepath.Join(g.home, imageFolder)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", errors.New("无法创建 WorkBuddy Images 文件夹，尚未调用生图接口。")
 	}
-	file, err := os.CreateTemp(dir, "OpenAI-"+time.Now().Format("20060102-150405")+"-*.png")
+	file, err := os.CreateTemp(dir, "OpenAI-"+time.Now().Format("20060102-150405")+"-*.part")
 	if err != nil {
 		return "", errors.New("无法写入 WorkBuddy Images 文件夹，尚未调用生图接口。")
 	}
-	name := file.Name()
-	saved := false
-	defer func() {
-		if !saved {
-			_ = file.Close()
-			_ = os.Remove(name)
-		}
-	}()
+	temp := file.Name()
+	defer os.Remove(temp)
+	defer file.Close()
 	data, err := g.request(ctx, key, a)
 	if err != nil {
 		return "", err
 	}
+	if ctx.Err() != nil {
+		return "", errors.New("请求已取消，可能已计费。")
+	}
+	name := strings.TrimSuffix(temp, ".part") + ".png"
 	if _, err = file.Write(data); err == nil {
 		err = file.Close()
+	}
+	if err == nil {
+		err = publishImage(temp, name)
 	}
 	if err != nil {
 		return "", errors.New("已收到图片但保存失败，可能已计费。请检查磁盘空间。")
 	}
-	saved = true
 	return name, nil
 }
 
@@ -118,18 +122,18 @@ func (g imageGenerator) request(ctx context.Context, key string, a imageArgs) ([
 		"model": imageModel, "n": 1, "prompt": a.Prompt, "size": a.size(),
 		"quality": "medium", "output_format": "png",
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstreamBase+"/v1/images/generations", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstream.BaseURL+"/v1/images/generations", bytes.NewReader(body))
 	if err != nil {
 		return nil, errors.New("无法准备生图请求。")
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "WorkBuddyLocalProxy/"+version)
+	req.Header.Set("User-Agent", "WorkBuddyLocalProxy/"+buildinfo.Version)
 	// A single POST. No API host overrides, redirects, or application retries.
 	res, err := g.transport.RoundTrip(req)
 	if err != nil {
-		return nil, fmt.Errorf("生图连接失败（%s），请检查网络或 TUN。请求可能已计费。", networkIssue(err))
+		return nil, fmt.Errorf("生图连接失败（%s），请检查网络或 TUN。请求可能已计费。", upstream.Issue(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -172,7 +176,7 @@ func imageHTTPError(code int) error {
 	case 400, 422:
 		note = "请检查提示词、内容政策和图像模型可用性。"
 	case 401:
-		note = "请通过 Setup-Images.cmd 更新生图密钥。"
+		note = "请通过 wbproxy images 或 Setup-Images.cmd 更新生图密钥。"
 	case 403, 404:
 		note = "请检查该项目的图像模型权限和组织验证状态。"
 	case 429:

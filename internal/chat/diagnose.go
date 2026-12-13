@@ -1,4 +1,4 @@
-package main
+package chat
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 	"mime"
 	"net/http"
 	"time"
+
+	"workbuddy_local_proxy/internal/upstream"
 )
 
 // Only the status page can initiate a browser diagnostic. It takes no input
@@ -46,9 +48,9 @@ func (p *proxy) diagnose(w http.ResponseWriter, r *http.Request) {
 
 // Use a fresh connection on the configured route, including DNS and TLS.
 func (p *proxy) checkNetwork(ctx context.Context) (int, string) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, upstreamBase+"/v1/models", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, upstream.BaseURL+"/v1/models", nil)
 	if err != nil {
-		return 0, networkIssue(err)
+		return 0, upstream.Issue(err)
 	}
 	transport := p.transport
 	if t, ok := transport.(*http.Transport); ok {
@@ -58,7 +60,7 @@ func (p *proxy) checkNetwork(ctx context.Context) (int, string) {
 	}
 	res, err := transport.RoundTrip(req) // Do not follow redirects.
 	if err != nil {
-		return 0, networkIssue(err)
+		return 0, upstream.Issue(err)
 	}
 	defer res.Body.Close()
 	media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))

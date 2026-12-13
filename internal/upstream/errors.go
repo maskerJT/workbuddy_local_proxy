@@ -1,4 +1,4 @@
-package main
+package upstream
 
 import (
 	"context"
@@ -12,9 +12,9 @@ import (
 	"syscall"
 )
 
-// Keep the diagnostic vocabulary closed. A transport error can contain a
+// Issue returns a safe diagnostic code. A transport error can contain a
 // request URL, credentials or peer details, so never format it for the UI.
-func networkIssue(err error) string {
+func Issue(err error) string {
 	var dns *net.DNSError
 	var timeout net.Error
 	var verify *tls.CertificateVerificationError

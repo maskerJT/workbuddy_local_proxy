@@ -1,4 +1,4 @@
-package main
+package chat
 
 import (
 	"encoding/json"
@@ -26,7 +26,9 @@ func TestWorkBuddyProbe(t *testing.T) {
 		path, body string
 		stream     bool
 	}{
+		{"/v1", probeFixture, true},
 		{"/v1/chat/completions", probeFixture, true},
+		{"/v1/responses/chat/completions", probeFixture, true},
 		{"/v1/responses", strings.Replace(probeFixture, "max_tokens", "max_completion_tokens", 1), true},
 		{"/v1/chat/completions", strings.Replace(probeFixture, "true", "false", 1), false},
 	} {

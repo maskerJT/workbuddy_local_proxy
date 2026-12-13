@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -10,6 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"workbuddy_local_proxy/internal/chat"
+	"workbuddy_local_proxy/internal/upstream"
 )
 
 func TestProxySelection(t *testing.T) {
@@ -35,7 +39,7 @@ func TestProxySelection(t *testing.T) {
 			t.Errorf("%+v got %d", tc, got)
 		}
 	}
-	if outboundTransport(0).Proxy != nil {
+	if upstream.Transport(0).Proxy != nil {
 		t.Fatal("default route uses a proxy")
 	}
 }
@@ -43,14 +47,14 @@ func TestProxySelection(t *testing.T) {
 // Test both CONNECT rejection and a successful TLS connection entirely
 // on loopback. The fake upstream's certificate is trusted only in this test.
 func TestLoopbackHTTPProxy(t *testing.T) {
-	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer local-fixture" {
 			t.Error("upstream request mismatch")
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, "{}")
 	}))
-	defer upstream.Close()
+	defer origin.Close()
 	for _, reject := range []bool{true, false} {
 		relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != "CONNECT" || r.Host != "api.openai.com:443" || r.Header.Get("Authorization") != "" || r.Header.Get("Proxy-Authorization") != "" {
@@ -62,7 +66,7 @@ func TestLoopbackHTTPProxy(t *testing.T) {
 				http.Error(w, "local-only rejection", 407)
 				return
 			}
-			dst, err := net.DialTimeout("tcp", upstream.Listener.Addr().String(), 3*time.Second)
+			dst, err := net.DialTimeout("tcp", origin.Listener.Addr().String(), 3*time.Second)
 			if err != nil {
 				t.Error(err)
 				return
@@ -79,11 +83,11 @@ func TestLoopbackHTTPProxy(t *testing.T) {
 			_, _ = io.Copy(src, dst)
 		}))
 		port := relay.Listener.Addr().(*net.TCPAddr).Port
-		tr := outboundTransport(port)
+		tr := upstream.Transport(port)
 		if tr.TLSClientConfig != nil && tr.TLSClientConfig.InsecureSkipVerify {
 			t.Fatal("TLS verification disabled")
 		}
-		tr.TLSClientConfig = &tls.Config{RootCAs: upstream.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs, ServerName: "127.0.0.1"}
+		tr.TLSClientConfig = &tls.Config{RootCAs: origin.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs, ServerName: "127.0.0.1"}
 		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			if addr != relay.Listener.Addr().String() {
 				t.Errorf("escaped relay: %s", addr)
@@ -91,18 +95,34 @@ func TestLoopbackHTTPProxy(t *testing.T) {
 			}
 			return (&net.Dialer{}).DialContext(ctx, network, addr)
 		}
-		p := newProxy(testHost, tr)
+		const host = "127.0.0.1:8765"
+		p := chat.New(host, tr, port)
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-		w := send(p, request("GET", "/v1/models").WithContext(ctx))
+		w := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(ctx, "GET", "/v1/models", nil)
+		req.Host = host
+		req.Header.Set("Authorization", "Bearer local-fixture")
+		p.ServeHTTP(w, req)
+		status := httptest.NewRecorder()
+		health := httptest.NewRequest("GET", "/healthz", nil)
+		health.Host = host
+		p.ServeHTTP(status, health)
+		var snapshot struct {
+			LastIssue string `json:"last_issue"`
+			ProxyPort int    `json:"proxy_port"`
+		}
+		if json.Unmarshal(status.Body.Bytes(), &snapshot) != nil || snapshot.ProxyPort != port {
+			t.Fatal("incorrect proxy port on the status page")
+		}
 		cancel()
 		tr.CloseIdleConnections()
 		relay.Close()
 		if reject {
-			if w.Code != 502 || p.snapshot().LastIssue != "network_proxy" || strings.Contains(w.Body.String(), "local-only") {
-				t.Fatal(w.Code, p.snapshot())
+			if w.Code != 502 || snapshot.LastIssue != "network_proxy" || strings.Contains(w.Body.String(), "local-only") {
+				t.Fatal(w.Code, snapshot)
 			}
 		} else if w.Code != 200 || w.Body.String() != "{}" {
-			t.Fatal(w.Code, p.snapshot())
+			t.Fatal(w.Code, snapshot)
 		}
 	}
 }

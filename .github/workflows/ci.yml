@@ -46,6 +46,17 @@ jobs:
       - name: Run offline self-check
         if: runner.os == 'Windows'
         run: .\workbuddy-local-proxy.exe -check
+      - name: Verify native CLI and legacy aliases
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item .\workbuddy-local-proxy.exe .\wbproxy.exe
+          if ((.\wbproxy.exe version) -ne (.\workbuddy-local-proxy.exe -version)) { throw 'Version mismatch' }
+          if ((.\wbproxy.exe | Out-String) -notmatch 'image-config') { throw 'Missing CLI help' }
+          .\wbproxy.exe check
+          if ($LASTEXITCODE -ne 0) { throw 'CLI self-check failed' }
+          $config = (.\wbproxy.exe image-config --proxy-port 9876 | Out-String) | ConvertFrom-Json
+          if (($config.mcpServers.'openai-images'.args -join ' ') -ne '-image-mcp -proxy-port 9876') { throw 'Proxy port lost' }
       - name: Smoke-test loopback endpoints
         if: runner.os == 'Windows'
         shell: pwsh

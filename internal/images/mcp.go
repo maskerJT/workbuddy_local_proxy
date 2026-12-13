@@ -1,4 +1,4 @@
-package main
+package images
 
 import (
 	"bufio"
@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"workbuddy_local_proxy/internal/buildinfo"
 )
 
 const imageToolName = "openai_generate_image"
@@ -157,7 +159,7 @@ func (s *imageMCP) handle(ctx context.Context, line []byte) map[string]any {
 		return mcpResult(id, map[string]any{
 			"protocolVersion": v,
 			"capabilities":    map[string]any{"tools": struct{}{}},
-			"serverInfo":      map[string]string{"name": "workbuddy-local-proxy", "version": version},
+			"serverInfo":      map[string]string{"name": "workbuddy-local-proxy", "version": buildinfo.Version},
 		})
 	case "tools/list", "tools/call":
 		if !s.ready {
@@ -245,4 +247,33 @@ func serveImageMCP(ctx context.Context, input io.Reader, output io.Writer, gener
 			}
 		}
 	}
+}
+
+// SelfCheck performs an in-memory MCP handshake and tool discovery. There is
+// no generator, network transport, desktop prompt or credential store involved.
+func SelfCheck() bool {
+	const input = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"offline","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+`
+	var buf bytes.Buffer
+	if serveImageMCP(context.Background(), strings.NewReader(input), &buf, nil) != nil {
+		return false
+	}
+	var init struct {
+		ID     int
+		Result struct {
+			ProtocolVersion string
+			ServerInfo      struct{ Version string }
+		}
+	}
+	var list struct {
+		ID     int
+		Result struct{ Tools []struct{ Name string } }
+	}
+	decoder := json.NewDecoder(&buf)
+	return decoder.Decode(&init) == nil && init.ID == 1 &&
+		init.Result.ProtocolVersion == "2025-11-25" && init.Result.ServerInfo.Version == buildinfo.Version &&
+		decoder.Decode(&list) == nil && list.ID == 2 && len(list.Result.Tools) == 1 &&
+		list.Result.Tools[0].Name == imageToolName && decoder.Decode(new(any)) == io.EOF
 }

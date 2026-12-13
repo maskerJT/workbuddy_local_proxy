@@ -1,4 +1,5 @@
-package main
+// Package images exposes a local, consent-gated OpenAI image generator over stdio MCP.
+package images
 
 import (
 	"context"
@@ -9,16 +10,40 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"workbuddy_local_proxy/internal/upstream"
 )
 
-// Independent stdio process. Starting it never starts the HTTP listener,
+func validatePort(port int) error {
+	if port < 0 || port > 65535 {
+		return errors.New("无效的 HTTP 代理端口。")
+	}
+	return nil
+}
+
+// Serve runs the stdio tool server. It never starts the HTTP listener,
 // prompts for a key or reads the chat client's model configuration.
-func runImageMCP(port int) error {
-	tr := outboundTransport(port)
+func Serve(port int) error {
+	if err := validatePort(port); err != nil {
+		return err
+	}
+	tr := upstream.Transport(port)
 	defer tr.CloseIdleConnections()
 	home, _ := os.UserHomeDir()
 	g := imageGenerator{home: home, transport: tr, credential: readImageCredential, confirm: confirmImage}
 	return serveImageMCP(context.Background(), os.Stdin, os.Stdout, g.generate)
+}
+
+// Config returns a key-free stdio configuration for the running executable.
+func Config(port int) (string, error) {
+	if err := validatePort(port); err != nil {
+		return "", err
+	}
+	path, err := os.Executable()
+	if err != nil {
+		return "", errors.New("无法定位程序，请解压到固定目录后再运行。")
+	}
+	return imageConfig(path, port), nil
 }
 
 func imageConfig(executable string, port int) string {
@@ -34,12 +59,17 @@ func imageConfig(executable string, port int) string {
 	return string(encoded)
 }
 
-func setupImages(config string) error {
+// Setup prompts for a credential and copies the non-secret connector JSON.
+func Setup(port int) error {
+	config, err := Config(port)
+	if err != nil {
+		return err
+	}
 	if runtime.GOOS != "windows" {
 		return errors.New("当前生图向导仅支持 Windows。")
 	}
 	fmt.Println("OpenAI 生图 · 设置向导")
-	fmt.Println("请将解压目录保留在固定位置，移动后请重新导入配置。")
+	fmt.Println("请保留程序所在目录。移动后请重新导入配置。")
 	fmt.Println("将密钥保存到当前用户的 Windows 凭据管理器。本步骤不联网、不生图。")
 	fmt.Println("完成后会将不含密钥的连接器 JSON 复制到剪贴板。")
 	fmt.Print("\n粘贴 OpenAI API Key 并按 Enter（输入不显示，直接回车可复用已保存的生图密钥）> ")
@@ -51,11 +81,11 @@ func setupImages(config string) error {
 	if key == "" {
 		saved, err := readImageCredential()
 		if err != nil || !validImageKey(saved) {
-			return errors.New("没有找到可复用的生图密钥，请重新运行 Setup-Images.cmd 并填写密钥。")
+			return errors.New("没有找到可复用的生图密钥，请重新运行 wbproxy images 或 Setup-Images.cmd 并填写密钥。")
 		}
 	} else {
 		if !validImageKey(key) {
-			return errors.New("密钥格式无效，请检查是否完整并重新运行 Setup-Images.cmd。")
+			return errors.New("密钥格式无效，请确认复制了完整的密钥，再重新运行生图向导。")
 		}
 		if err := saveImageCredential(key); err != nil {
 			return err
@@ -75,7 +105,8 @@ func setupImages(config string) error {
 	return nil
 }
 
-func removeImageKey() error {
+// RemoveKey deletes only this user's saved image key, after confirmation.
+func RemoveKey() error {
 	if runtime.GOOS != "windows" {
 		return errors.New("生图密钥管理仅支持 Windows。")
 	}
@@ -90,27 +121,5 @@ func removeImageKey() error {
 		return err
 	}
 	fmt.Println("已移除本机生图密钥。如不再使用，请在 WorkBuddy 中删除 openai-images 连接器。")
-	return nil
-}
-
-func imageCommand(mode string, port int) error {
-	if port < 0 || port > 65535 {
-		return errors.New("无效的 HTTP 代理端口。")
-	}
-	switch mode {
-	case "serve":
-		return runImageMCP(port)
-	case "remove":
-		return removeImageKey()
-	}
-	path, err := os.Executable()
-	if err != nil {
-		return errors.New("无法定位程序，请解压到固定目录后再运行。")
-	}
-	config := imageConfig(path, port)
-	if mode == "setup" {
-		return setupImages(config)
-	}
-	fmt.Println(config)
 	return nil
 }

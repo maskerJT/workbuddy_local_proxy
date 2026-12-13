@@ -1,5 +1,6 @@
 WorkBuddy Local Proxy    |    Windows 快速上手
 
+命令行安装的用户可以运行 wbproxy check 做离线自检，用 wbproxy help 查看命令。
 两个功能可独立使用。聊天已正常？只做 A，保留原有 TUN 和代理即可。
 
 A. 用自己的 OpenAI API 生图（可选）

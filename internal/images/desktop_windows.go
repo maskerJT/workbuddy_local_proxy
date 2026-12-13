@@ -1,4 +1,4 @@
-package main
+package images
 
 import (
 	"bytes"
@@ -57,4 +57,10 @@ func confirmImage(ctx context.Context, a imageArgs) bool {
 	// MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST.
 	result, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(message)), uintptr(unsafe.Pointer(caption)), 0x4|0x20|0x100|0x10000|0x40000)
 	return result == 6 && ctx.Err() == nil
+}
+
+// Windows MoveFileW refuses to replace an existing destination. It also
+// works on non-NTFS volumes without hard-link support.
+func publishImage(temp, name string) error {
+	return syscall.Rename(temp, name)
 }

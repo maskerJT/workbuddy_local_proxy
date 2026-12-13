@@ -8,81 +8,16 @@ param([switch]$Uninstall)
     param([bool]$Remove)
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    if ($env:OS -ne 'Windows_NT' -or $PSVersionTable.PSVersion.Major -lt 5) {
+    if ($env:OS -ne 'Windows_NT' -or $PSVersionTable.PSVersion -lt [version]'5.1') {
         throw 'Use Windows PowerShell 5.1 or PowerShell 7 on Windows.'
     }
 
-    $tag = 'v0.2.0'
+    $tag = 'v0.3.0'
     $hashes = @{
-        amd64 = '2165d7dd4f91361a792eb212e6912695ccae0b956ef316088a95484e6a9cade5'
-        arm64 = 'dac4e2104e94d09dc83df4a5f596f450d4315fc4f90a776fe5dc1149ece6b10a'
+        amd64 = '1c2f5b9476e536fe3653cabe478fd25cdca5aa09967065187d67d536bca67bcc'
+        arm64 = '14ffe17361d41e023853a3bfbb62e3472ba6e53f2f10124a2b53dcab888c452e'
     }
-    $launcher = @'
-@echo off
-setlocal EnableExtensions DisableDelayedExpansion
-if not "%~2"=="" goto usage_error
-if "%~1"=="" goto help
-if /i "%~1"=="help" goto help
-if /i "%~1"=="status" goto status
-if /i "%~1"=="start" goto run
-if /i "%~1"=="proxy" goto proxy
-if /i "%~1"=="images" goto images
-if /i "%~1"=="image-config" goto image_config
-if /i "%~1"=="remove-key" goto remove_key
-if /i "%~1"=="check" goto check
-if /i "%~1"=="version" goto version
 
-:usage_error
-echo Invalid command. Run wbproxy help. 1>&2
-exit /b 2
-
-:help
-echo Usage: wbproxy COMMAND
-echo   start         Start the local proxy in direct mode
-echo   proxy         Start with a local HTTP proxy
-echo   status        Open the status page on default port 8765
-echo   images        Set up image generation and copy the MCP config
-echo   image-config  Print the MCP config without a key
-echo   remove-key    Remove the saved image key for this Windows user
-echo   check         Run the offline self-test
-echo   version       Show the installed version
-echo   help          Show this help
-echo.
-echo Never pass an API key on the command line. To update, rerun the installer.
-exit /b 0
-
-:status
-start "" "http://127.0.0.1:8765/"
-exit /b
-
-:run
-"%~dp0workbuddy-local-proxy.exe"
-exit /b
-
-:proxy
-"%~dp0workbuddy-local-proxy.exe" -use-proxy
-exit /b
-
-:images
-"%~dp0workbuddy-local-proxy.exe" -setup-images
-exit /b
-
-:image_config
-"%~dp0workbuddy-local-proxy.exe" -image-config
-exit /b
-
-:remove_key
-"%~dp0workbuddy-local-proxy.exe" -remove-images-key
-exit /b
-
-:check
-"%~dp0workbuddy-local-proxy.exe" -check
-exit /b
-
-:version
-"%~dp0workbuddy-local-proxy.exe" -version
-exit /b
-'@
     $local = [Environment]::GetFolderPath('LocalApplicationData')
     if ([string]::IsNullOrEmpty($local)) { throw 'LocalAppData is unavailable.' }
     $root = Join-Path $local 'Programs\WorkBuddyLocalProxy'
@@ -90,7 +25,10 @@ exit /b
     $ownership = 'maskerJT/workbuddy_local_proxy cli v1'
     $marker = '.wbproxy-install'
     $exe = 'workbuddy-local-proxy.exe'
-    $allowed = @($exe, 'START-HERE.txt', 'LICENSE', 'Setup-Images.cmd', 'Start-with-proxy.cmd', 'Remove-Images-Key.cmd', 'wbproxy.cmd', $marker)
+    $cli = 'wbproxy.exe'
+    $package = @($exe, $cli, 'START-HERE.txt', 'LICENSE', 'Setup-Images.cmd', 'Start-with-proxy.cmd', 'Remove-Images-Key.cmd', $marker)
+    # Only previous installations may contain the v0.2.0 batch launcher.
+    $allowed = $package + 'wbproxy.cmd'
     $pathRecord = Join-Path $root '.owns-path'
 
     function Assert-ManagedDirectory([string]$Directory) {
@@ -108,9 +46,25 @@ exit /b
         }
     }
 
+    function Assert-NotRunning {
+        $paths = @((Join-Path $bin $exe), (Join-Path $bin $cli))
+        $active = Get-Process -Name 'workbuddy-local-proxy','wbproxy' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -in $paths }
+        if ($active) { throw 'Close the installed proxy and its image connector first.' }
+    }
+
+    function Test-SamePackage([string]$Candidate) {
+        if (-not $installed -or [IO.File]::Exists((Join-Path $bin 'wbproxy.cmd'))) { return $false }
+        foreach ($name in $package) {
+            $dest = Join-Path $bin $name
+            if (-not [IO.File]::Exists($dest)) { return $false }
+            if ((Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath (Join-Path $Candidate $name)).Hash) { return $false }
+        }
+        return $true
+    }
+
     function Remove-ManagedDirectory([string]$Directory) {
         Assert-ManagedDirectory $Directory
-        # A running EXE must fail before the launcher or marker is touched.
         foreach ($name in $allowed) {
             [IO.File]::Delete((Join-Path $Directory $name))
         }
@@ -132,8 +86,8 @@ exit /b
                     $new = (@($parts | Where-Object { $_ -ne $bin }) -join ';')
                     if ($new -cne $raw) { $key.SetValue('Path', $new, $kind); $changed = $true }
                     [IO.File]::Delete($pathRecord)
+                    $env:Path = (@($env:Path -split ';' | Where-Object { $_ -ne $bin }) -join ';')
                 }
-                $env:Path = (@($env:Path -split ';' | Where-Object { $_ -ne $bin }) -join ';')
             } else {
                 if ($parts -notcontains $bin) {
                     $new = if ($raw) { $raw + ';' + $bin } else { $bin }
@@ -172,7 +126,7 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr wnd, uint ms
     $installed = Test-Path -LiteralPath $bin
     if ($installed) { Assert-ManagedDirectory $bin }
     if ($Remove) {
-        if ($installed) { Remove-ManagedDirectory $bin }
+        if ($installed) { Assert-NotRunning; Remove-ManagedDirectory $bin }
         Set-LocalCommandPath $true
         if ([IO.Directory]::Exists($root) -and @(Get-ChildItem -LiteralPath $root -Force).Count -eq 0) {
             [IO.Directory]::Delete($root, $false)
@@ -181,7 +135,8 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr wnd, uint ms
         return
     }
     $existing = Get-Command wbproxy -ErrorAction SilentlyContinue
-    if ($existing -and $existing.Source -ne (Join-Path $bin 'wbproxy.cmd')) {
+    $launchers = @((Join-Path $bin 'wbproxy.cmd'), (Join-Path $bin $cli))
+    if ($existing -and (-not $installed -or $existing.Source -notin $launchers)) {
         throw 'Another command named wbproxy exists. Resolve that conflict before installing.'
     }
 
@@ -203,39 +158,41 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr wnd, uint ms
             throw 'SHA-256 mismatch. Download rejected.'
         }
         Expand-Archive -LiteralPath $zip -DestinationPath $files
-        [IO.File]::WriteAllText((Join-Path $files 'wbproxy.cmd'), ($launcher -replace '\r?\n', [Environment]::NewLine) + [Environment]::NewLine, [Text.Encoding]::ASCII)
-        [IO.File]::WriteAllText((Join-Path $files $marker), $ownership)
-        Assert-ManagedDirectory $files
         $app = Join-Path $files $exe
+        # Both names execute the same program. Keep the original path for
+        # existing WorkBuddy configurations, including already imported MCPs.
+        $aliasPath = Join-Path $files $cli
+        try { [void](New-Item -ItemType HardLink -Path $aliasPath -Target $app -ErrorAction Stop) }
+        catch { [IO.File]::Copy($app, $aliasPath) }
+        [IO.File]::WriteAllText((Join-Path $files $marker), $ownership)
+        foreach ($item in $package) {
+            if (-not [IO.File]::Exists((Join-Path $files $item))) { throw 'Release package is incomplete.' }
+        }
+        Assert-ManagedDirectory $files
         $version = & $app -version
         if ($LASTEXITCODE -ne 0 -or $version -ne "WorkBuddy Local Proxy $tag") { throw 'Unexpected binary version.' }
-        & $app -check | Out-Null
+        & $aliasPath check | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'Offline self-check failed.' }
 
-        $same = $installed
-        if ($same) {
-            foreach ($file in $allowed) {
-                $dest = Join-Path $bin $file
-                if (-not [IO.File]::Exists($dest) -or (Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath (Join-Path $files $file)).Hash) {
-                    $same = $false
-                    break
-                }
-            }
-        }
-        if (-not $same) {
+        if (Test-SamePackage $files) {
+            Set-LocalCommandPath $false
+        } else {
             if ($installed) {
-                $running = Get-Process -Name 'workbuddy-local-proxy' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $bin $exe) }
-                if ($running) { throw 'Close the installed proxy and its image connector before updating.' }
+                Assert-NotRunning
                 [IO.Directory]::Move($bin, $old)
             }
-            try { [IO.Directory]::Move($files, $bin) }
-            catch {
+            try {
+                [IO.Directory]::Move($files, $bin)
+                Set-LocalCommandPath $false
+            } catch {
+                if ([IO.Directory]::Exists($bin) -and -not [IO.Directory]::Exists($files)) {
+                    [IO.Directory]::Move($bin, $files)
+                }
                 if ($installed) { [IO.Directory]::Move($old, $bin) }
                 throw
             }
             if ($installed) { Remove-ManagedDirectory $old }
         }
-        Set-LocalCommandPath $false
         Write-Host "Installed $version in $bin"
         Write-Host 'Next: wbproxy images  |  wbproxy start  |  wbproxy help'
     } finally {

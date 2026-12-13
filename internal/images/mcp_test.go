@@ -1,4 +1,4 @@
-package main
+package images
 
 import (
 	"bufio"
@@ -190,5 +190,11 @@ func TestImageMCPCancelAndDisconnect(t *testing.T) {
 				t.Fatal("overlap triggered a second call")
 			}
 		})
+	}
+}
+
+func TestOfflineSelfCheck(t *testing.T) {
+	if !SelfCheck() {
+		t.Fatal("in-memory MCP handshake and tool discovery failed")
 	}
 }

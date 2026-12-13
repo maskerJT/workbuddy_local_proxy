@@ -1,4 +1,4 @@
-package main
+package chat
 
 import (
 	"bufio"
@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 )
 
 const (
@@ -184,4 +186,18 @@ func forwardLimitedSSE(dst http.ResponseWriter, src io.Reader, limit int) (int, 
 		}
 	}
 	return changes, nil
+}
+
+// SelfCheck verifies both response formats using synthetic offline data.
+func SelfCheck() bool {
+	const sample = `{"usage":{"input_tokens_details":{"cache_write_tokens_details":{"ttl_12h_tokens":4},"cached_tokens":7}}}`
+	const expected = `{"usage":{"input_tokens_details":{"cached_tokens":7}}}`
+	got, ok := normalizeJSON([]byte(sample))
+	if !ok || !bytes.Equal(got, []byte(expected)) {
+		return false
+	}
+	event := func(body string) string { return "data: {\"response\":" + body + "}\n\ndata: [DONE]\n\n" }
+	dst := httptest.NewRecorder()
+	n, err := forwardSSE(dst, strings.NewReader(event(sample)))
+	return err == nil && n == 1 && dst.Flushed && dst.Body.String() == event(expected)
 }
