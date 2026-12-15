@@ -1,7 +1,7 @@
 //go:build ignore
 
 // Generate resource-only COFF objects without a Windows SDK or third-party
-// compiler. The Go linker assigns the final addresses of the six data entries.
+// compiler. The Go linker assigns the final addresses of the data entries.
 package main
 
 import (
@@ -11,7 +11,6 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"math"
 	"os"
 )
 
@@ -21,53 +20,33 @@ func check(err error) {
 	}
 }
 
-// Draw on a 100-unit grid. The speech bubble surrounds two peaks and a glint.
-func sample(x, y float64) color.NRGBA {
-	inside := func(cx, cy, w, h, r float64) bool {
-		dx := max(0, math.Abs(x-cx)-w/2+r)
-		dy := max(0, math.Abs(y-cy)-h/2+r)
-		return dx*dx+dy*dy <= r*r
-	}
-	if !inside(50, 50, 98, 98, 23) {
-		return color.NRGBA{}
-	}
-	tail := y >= 64 && y <= 84 && x >= 29-(y-64)*0.15 && x < 26+(84-y)*1.55
-	if !inside(50, 47, 70, 56, 14) && !tail {
-		return color.NRGBA{8, 109, 99, 255}
-	}
-	teal := color.NRGBA{6, 128, 113, 255}
-	if inside(50, 54, 51, 22, 5) {
-		if y >= 43+math.Abs(x-40)*1.08 {
-			return teal
-		}
-		if y >= 49+math.Abs(x-61)*0.93 {
-			return color.NRGBA{43, 197, 163, 255}
-		}
-	}
-	if math.Sqrt(math.Abs(x-61)/10)+math.Sqrt(math.Abs(y-35)/9) <= 1.16 {
-		return teal
-	}
-	return color.NRGBA{255, 255, 255, 255}
-}
-
-func icon(n int) []byte {
-	const aa = 8
+// Average the covered area of each source pixel in premultiplied RGBA.
+// Integer weights keep the transparent edges clean at small sizes and the
+// generated resource objects reproducible across build hosts.
+func icon(src image.Image, n int) []byte {
+	side := src.Bounds().Dx()
+	full := uint64(side*side) * 0xffff
 	img := image.NewNRGBA(image.Rect(0, 0, n, n))
-	step := 100.0 / float64(aa*n)
 	for y := range n {
 		for x := range n {
-			var r, g, b, a int
-			for i := range aa * aa {
-				c := sample((float64(aa*x+i%aa)+.5)*step, (float64(aa*y+i/aa)+.5)*step)
-				if c.A > 0 {
-					r += int(c.R)
-					g += int(c.G)
-					b += int(c.B)
-					a++
+			left, top := x*side, y*side
+			right, bottom := left+side, top+side
+			var r, g, b, a uint64
+			for sy := top / n; sy*n < bottom; sy++ {
+				h := min(bottom, (sy+1)*n) - max(top, sy*n)
+				for sx := left / n; sx*n < right; sx++ {
+					w := min(right, (sx+1)*n) - max(left, sx*n)
+					weight := uint64(w * h)
+					pr, pg, pb, pa := src.At(sx, sy).RGBA()
+					r += uint64(pr) * weight
+					g += uint64(pg) * weight
+					b += uint64(pb) * weight
+					a += uint64(pa) * weight
 				}
 			}
-			if a > 0 {
-				img.SetNRGBA(x, y, color.NRGBA{byte(r / a), byte(g / a), byte(b / a), byte(a * 255 / (aa * aa))})
+			if a != 0 {
+				channel := func(sum uint64) byte { return byte((sum*255 + a/2) / a) }
+				img.SetNRGBA(x, y, color.NRGBA{channel(r), channel(g), channel(b), byte((a*255 + full/2) / full)})
 			}
 		}
 	}
@@ -79,12 +58,19 @@ func icon(n int) []byte {
 var le = binary.LittleEndian
 
 func resources() ([]byte, []uint32) {
-	sizes := []int{16, 32, 48, 256}
+	master, err := os.ReadFile("../../packaging/macos/ProxyKey.png")
+	check(err)
+	src, err := png.Decode(bytes.NewReader(master))
+	check(err)
+	if src.Bounds().Dx() != src.Bounds().Dy() || src.Bounds().Dx() < 256 {
+		panic("expected a square icon master at least 256px wide")
+	}
+	sizes := []int{16, 20, 24, 28, 32, 40, 44, 48, 56, 64, 88, 96, 128, 256}
 	var group bytes.Buffer
 	check(binary.Write(&group, le, []uint16{0, 1, uint16(len(sizes))}))
 	var icons [][]byte
 	for i, n := range sizes {
-		img := icon(n)
+		img := icon(src, n)
 		icons = append(icons, img)
 		// GRPICONDIRENTRY: zero width/height denotes a 256px image.
 		group.Write([]byte{byte(n), byte(n), 0, 0})

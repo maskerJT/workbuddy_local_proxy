@@ -1,7 +1,7 @@
 WorkBuddy Local Proxy    |    Windows 桌面版
 
 1. 完整解压到固定目录，先关闭旧版聊天代理。
-   双击 WorkBuddy Proxy.exe，保留窗口即可。系统 TUN 可以照常使用。
+   双击带有绿色猫脸和金色钥匙图标的 WorkBuddy Proxy.exe，保留窗口即可。系统 TUN 可以照常使用。
    程序会尝试打开 WorkBuddy。未找到时，请手动打开客户端。
 
 2. 程序自动识别 .workbuddy-ai 和 .workbuddy。若出现目录选择框，核对路径。

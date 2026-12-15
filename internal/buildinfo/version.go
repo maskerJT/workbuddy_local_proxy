@@ -3,4 +3,4 @@
 // Package buildinfo identifies this build across CLI, MCP and HTTP responses.
 package buildinfo
 
-const Version = "v0.5.0"
+const Version = "v0.5.1"

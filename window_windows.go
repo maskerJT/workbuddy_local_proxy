@@ -143,18 +143,32 @@ func (w *window) label(id int, s string) {
 
 func (a *desktop) runWindow() bool {
 	a.instance = kernel("GetModuleHandleW", 0)
-	a.icon = user("LoadIconW", a.instance, 1)
 	screen := user("GetDC", 0)
 	a.dpi = gdi("GetDeviceCaps", screen, 90)
 	user("ReleaseDC", 0, screen)
 	if a.dpi < 72 {
 		a.dpi = 96
 	}
-	cls := windowClassEx{instance: a.instance, name: wide(windowClass), proc: windows.NewCallback(a.dispatch), icon: a.icon, smallIcon: a.icon, cursor: user("LoadCursorW", 0, 32512)}
+	// Load separate sizes for the title bar, taskbar and 44-DIP dashboard.
+	// LR_SHARED would reuse the first size loaded for the same resource ID.
+	loadIcon := func(size uintptr) uintptr {
+		return user("LoadImageW", a.instance, 1, 1, size, size, 0) // group 1, IMAGE_ICON
+	}
+	a.icon = loadIcon(a.px(44))
+	defer user("DestroyIcon", a.icon)
+	cls := windowClassEx{
+		instance: a.instance, name: wide(windowClass), proc: windows.NewCallback(a.dispatch),
+		icon:      loadIcon(user("GetSystemMetrics", 11)), // SM_CXICON
+		smallIcon: loadIcon(user("GetSystemMetrics", 49)), // SM_CXSMICON
+		cursor:    user("LoadCursorW", 0, 32512),
+	}
+	defer user("DestroyIcon", cls.icon)
+	defer user("DestroyIcon", cls.smallIcon)
 	cls.size = uint32(unsafe.Sizeof(cls))
 	if user("RegisterClassExW", uintptr(unsafe.Pointer(&cls))) == 0 {
 		return false
 	}
+	defer user("UnregisterClassW", uintptr(unsafe.Pointer(cls.name)), a.instance)
 	const style = 0x02ca0000 // WS_CLIPCHILDREN | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
 	size := rect{right: int32(a.px(clientW)), bottom: int32(a.px(clientH))}
 	user("AdjustWindowRect", uintptr(unsafe.Pointer(&size)), style, 0)

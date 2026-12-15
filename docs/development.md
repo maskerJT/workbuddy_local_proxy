@@ -1,6 +1,6 @@
 # 开发和发布
 
-v0.5.0 的 Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更新版本，依赖 `github.com/Microsoft/go-winio` 和 `golang.org/x/sys`，版本由 `go.mod` 和 `go.sum` 固定。用户运行发布包无需安装 Go 或额外运行时。macOS 支持原生桌面应用，Linux 可使用命令行聊天代理。
+Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更新版本，依赖 `github.com/Microsoft/go-winio` 和 `golang.org/x/sys`，版本由 `go.mod` 和 `go.sum` 固定。用户运行发布包无需安装 Go 或额外运行时。macOS 支持原生桌面应用，Linux 可使用命令行聊天代理。
 
 | 位置 | 职责 |
 | --- | --- |
@@ -46,7 +46,7 @@ go build -trimpath -buildvcs=false -ldflags '-H=windowsgui -X main.desktopBuild=
 
 macOS 或 Linux 可再运行 `go test -race ./...`。Windows 上请分别核验桌面入口、原命令行参数、HTTP 状态页、MCP 握手与断开，以及关闭复用后的状态。提交问题时请提供版本、复现步骤和脱敏状态码，勿附 API Key、真实会话或完整配置文件。
 
-运行 `go generate ./internal/appicon` 可重新生成两种架构的 Windows 图标与应用清单资源。
+Windows 和 Mac 共用透明母图 `packaging/macos/ProxyKey.png`。运行 `go generate ./internal/appicon` 重新生成 Windows x64 和 ARM64 的多尺寸图标与应用清单资源，提交时带上两份 `.syso`。运行 `go test ./internal/appicon` 核对图标组、尺寸和清单。
 
 ## 发布 Mac 包
 
