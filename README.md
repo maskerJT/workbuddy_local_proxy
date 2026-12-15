@@ -12,18 +12,33 @@
 
 *上图为 Windows 自动化测试窗口，使用模拟客户端完成握手，未执行付费请求。*
 
-**升级到 [v0.4.1](https://github.com/maskerJT/workbuddy_local_proxy/releases/tag/v0.4.1) 或更新版**　先退出旧版并断开本工具的连接器，把新版放回原位置。新旧文件名相同，请在窗口左上角核对版本号。若生图仍未连接，点「检查配置」或「接入生图」。目录选择框中「是」对应 `.workbuddy-ai`，「否」对应 `.workbuddy`，「取消」不更改配置。添加后重新打开 WorkBuddy。
+**从 v0.4.1 或更早的版本升级**　旧版没有更新按钮。先退出 WorkBuddy 和代理，下载上方对应的 EXE 放回原目录，保留原文件名。已通过 PowerShell 安装的用户可以重新运行下方安装命令。左上角显示 v0.5.0 即可使用新功能。
+
+## 主页上的新选项
+
+**检查更新**　点击后只查询本项目的 [GitHub 最新正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest)。看到版本和下载大小，确认后才下载。程序会核对文件大小、SHA-256 和版本并执行离线自检，通过后在原路径替换桌面 EXE 并自动重启。MCP 配置与快捷方式不变。重启后请重新聊一句以复用密钥。不会定时检查或更新命令行工具。
+
+**生图确认**　选择要使用的方式。密钥复用和生图确认可以分别设置。
+
+| 选项 | 何时需要确认 |
+| --- | --- |
+| 每次确认（默认） | 每次生图前显示提示词与画幅，点「是」才提交 |
+| 本次免确认 | 本次启动期间直接提交，退出或更新重启后恢复每次确认 |
+| 始终免确认 | 为当前 Windows 用户保存选择，重启仍有效。选择其他方式即可取消 |
+
+**免确认仍会产生 OpenAI API 费用。** 启用时会先提醒一次。启用后，所有通过此桌面应用提交的生图请求都可直接发送完整提示词，包括自动重试。仅在信任调用方时使用。WorkBuddy 自身的工具授权仍然有效。
 
 ## 首次使用
 
 1. 把下载的 EXE 放到固定文件夹，保留文件名。关闭旧版聊天代理，双击新版。已有 TUN 保持开启即可。应用会尝试打开本机 WorkBuddy，找不到时请手动打开。
 2. 核对提示中的配置路径，确认添加生图工具。应用只会在当前用户的 [WorkBuddy MCP 配置](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) 里新增缺失的 `openai-images`。应用会识别 `.workbuddy-ai` 和 `.workbuddy`。同时存在两个目录或无法判断时，按客户端「添加 MCP 服务器」显示的文件路径选择。原有配置不会被覆盖。旧版连接器指向其他目录时，请点「复制配置」，在 WorkBuddy 更新原连接器，必要时重启客户端。
 3. 在 WorkBuddy 的自定义模型里填 `http://127.0.0.1:8765/v1`、`gpt-6.2-sol` 和自己的 OpenAI API Key。打开 **OpenAI Responses API** 和工具调用，关闭自定义协议。原来已经能聊天的用户保留原设置。
-4. 新建本地对话，选择该模型并启用连接器，先发一句“只回复 OK”。看到「正在复用本次聊天密钥」和 MCP「已连接」后，就可以发下面的指令。
+4. 在 WorkBuddy 中信任并启用 `openai-images`。Windows 中文版 5.13.1 的入口为「发现 → 插件 → 我的 → 添加 → 自定义连接器」。如果列表没有它，点「添加 MCP」核对路径和配置。已有正确条目时可以只调整缩进，点「保存」后返回列表。确认 EXE 路径可信，再点「信任」。展开后应显示 `openai_generate_image`，1/1 个工具已启用。
+5. 新建本地对话，选择该模型，先发一句“只回复 OK”。看到「正在复用本次聊天密钥」后，就可以发下面的指令。
 
 > 只调用一次 openai_generate_image，生成一张横版水彩雪山日出图，返回文件路径。失败就停止，不自动重试，不使用内置 ImageGen。
 
-**密钥只填在 WorkBuddy。** App 每次启动默认开启本次复用，从经本机转发、OpenAI 已接受的普通 Responses 请求中取得密钥，仅保留在主进程内存中。关闭复用或退出即清除，切换密钥时暂停。单独测试连接不会启用生图。生图依旧需要图像模型权限和每次本机确认，会使用 API 额度。遇到 WorkBuddy 内置 ImageGen 的积分提示，请拒绝。
+**密钥只填在 WorkBuddy。** App 每次启动默认开启本次复用，从经本机转发、OpenAI 已接受的普通 Responses 请求中取得密钥，仅保留在主进程内存中。关闭复用或退出即清除，切换密钥时暂停。单独测试连接不会启用生图。生图需要图像模型权限，默认每次确认，会使用 API 额度。遇到 WorkBuddy 内置 ImageGen 的积分提示，请拒绝。
 
 以后直接双击 App，保持窗口运行即可。WorkBuddy 按需启动 stdio 连接器，完成握手后才显示「已连接」。图片保存在 `%USERPROFILE%\WorkBuddy Images`。
 
@@ -57,9 +72,9 @@
 | 再次显示连接器配置 | `wbproxy image-config` |
 | 删除生图凭据 | `wbproxy remove-key`，输入 Y 确认 |
 
-**更新**时先退出 App、停止旧代理并断开对应连接器，再运行安装命令。既有手动解压目录不受影响。切换安装目录时，请更新连接器指向的路径。
+**同时更新命令行和桌面版**时先退出 App、停止旧代理并断开对应连接器，再运行安装命令。既有手动解压目录不受影响。切换安装目录时，请更新连接器指向的路径。
 
-**卸载**前先退出 App、停止代理并在 WorkBuddy 中移除连接器。需要删除生图凭据时先执行 `wbproxy remove-key`。以下命令会卸载程序、移除安装器创建且未经修改的桌面快捷方式和 PATH 项，保留图片和凭据。
+**卸载**前先退出 App、停止代理并在 WorkBuddy 中移除连接器。需要删除生图凭据时先执行 `wbproxy remove-key`。以下命令会卸载程序、移除安装器创建且未经修改的桌面快捷方式和 PATH 项，保留图片、凭据及生图确认偏好。如需清除「始终免确认」，请先在 App 中选「每次确认」。
 
 ```powershell
 & ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/maskerJT/workbuddy_local_proxy/main/install.ps1))) -Uninstall

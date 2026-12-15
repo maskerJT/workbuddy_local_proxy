@@ -30,6 +30,7 @@ public static class DesktopTest {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string name,string title);
   [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd,uint cmd);
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd,int id);
+  [DllImport("user32.dll")] public static extern uint IsDlgButtonChecked(IntPtr hwnd,int id);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,uint flags);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd,out RECT area);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
@@ -90,6 +91,31 @@ function Stop-TestApp($hwnd) {
   if (!$gui.WaitForExit(7000) -or $gui.ExitCode -ne 0) { throw 'App did not exit cleanly' }
   if (Test-Path -LiteralPath $otherSettings) { throw 'Created a second WorkBuddy profile' }
 }
+function Complete-TestDialog($hwnd, [int]$answer) {
+  $limit = (Get-Date).AddSeconds(8)
+  do {
+    Start-Sleep -Milliseconds 100
+    $dialog = [DesktopTest]::FindWindow('#32770','WorkBuddy Proxy')
+    if ((Get-Date) -gt $limit) { throw 'Expected confirmation dialog missing' }
+  } until ($dialog -ne [IntPtr]::Zero)
+  Assert-TestWindow $dialog
+  if ([DesktopTest]::GetWindow($dialog,4) -ne $hwnd) { throw 'Unexpected dialog owner' } # GW_OWNER
+  Send-TestMessage ([DesktopTest]::GetDlgItem($dialog,$answer)) 245 # BM_CLICK on IDYES or IDNO
+}
+function Assert-ConfirmationMode($hwnd, [int]$expected) {
+  $limit = (Get-Date).AddSeconds(5)
+  do {
+    Start-Sleep -Milliseconds 100
+    Assert-TestWindow $hwnd
+    $checked = @(110..112 | Where-Object { [DesktopTest]::IsDlgButtonChecked($hwnd,$_) -eq 1 })
+    if ((Get-Date) -gt $limit) { throw "Expected only radio $expected, got [$checked]" }
+  } until ($checked.Count -eq 1 -and $checked[0] -eq $expected -and
+           [DesktopTest]::FindWindow('#32770','WorkBuddy Proxy') -eq [IntPtr]::Zero)
+  $saved = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\WorkBuddyLocalProxy','SkipImageConfirmation',$null)
+  if (($expected -eq 112 -and $saved -ne 1) -or ($expected -ne 112 -and $null -ne $saved)) {
+    throw 'Unexpected saved image consent preference'
+  }
+}
 $gui = Start-TestApp $false
 try {
   $hwnd = Wait-TestWindow
@@ -100,6 +126,9 @@ try {
   }
   $health = Invoke-RestMethod 'http://127.0.0.1:8765/healthz' -NoProxy -TimeoutSec 4
   if (!$health.version -or $health.requests -ne 0) { throw 'Desktop chat did not start cleanly' }
+  # Check for the update button without contacting GitHub.
+  Assert-TestWindow ([DesktopTest]::GetDlgItem($hwnd,109))
+  Assert-ConfirmationMode $hwnd 110
   $second = Start-TestApp $false
   if (!$second.WaitForExit(5000) -or $second.ExitCode -ne 0) { throw 'Duplicate launch did not focus existing window' }
   $proc = Start-TestApp $true
@@ -132,8 +161,29 @@ try {
     if (!$proc.WaitForExit(5000)) { throw 'MCP process did not exit' }
   } finally { if (!$proc.HasExited) { $proc.Kill() } }
   if ($initial -cne (Get-FileHash -LiteralPath $mcpFile).Hash) { throw 'Existing settings changed' }
+  # No connected MCP or credentials. Reject persistent opt-in, then allow one run.
+  Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,112)) 245
+  Complete-TestDialog $hwnd 7
+  Assert-ConfirmationMode $hwnd 110
+  Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,111)) 245
+  Complete-TestDialog $hwnd 6
+  Assert-ConfirmationMode $hwnd 111
   Stop-TestApp $hwnd
 } finally { if (!$gui.HasExited) { $gui.Kill() } }
+
+# Temporary consent expires on restart. Persistent consent survives until revoked.
+foreach ($expected in 110,112) {
+  $gui = Start-TestApp $false
+  try {
+    $hwnd = Wait-TestWindow
+    Assert-ConfirmationMode $hwnd $expected
+    $next = $expected -eq 110 ? 112 : 110
+    Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,$next)) 245
+    if ($next -eq 112) { Complete-TestDialog $hwnd 6 }
+    Assert-ConfirmationMode $hwnd $next
+    Stop-TestApp $hwnd
+  } finally { if (!$gui.HasExited) { $gui.Kill() } }
+}
 
 # Reuse only the synthetic portable profile. Exercise the real registration
 # prompt before any MCP process exists. Never send keys to the foreground.
@@ -143,16 +193,7 @@ if ($portable) {
   $gui = Start-TestApp $false
   try {
     $hwnd = Wait-TestWindow
-    $limit = (Get-Date).AddSeconds(8)
-    do {
-      Start-Sleep -Milliseconds 100
-      $dialog = [DesktopTest]::FindWindow('#32770','WorkBuddy Proxy')
-      if ((Get-Date) -gt $limit) { throw 'Registration prompt missing' }
-    } until ($dialog -ne [IntPtr]::Zero)
-    Assert-TestWindow $dialog
-    if ([DesktopTest]::GetWindow($dialog,4) -ne $hwnd) { throw 'Unexpected dialog owner' } # GW_OWNER
-    $yes = [DesktopTest]::GetDlgItem($dialog,6) # IDYES
-    Send-TestMessage $yes 245 # BM_CLICK
+    Complete-TestDialog $hwnd 6
     $limit = (Get-Date).AddSeconds(8)
     do {
       Start-Sleep -Milliseconds 100
@@ -164,6 +205,55 @@ if ($portable) {
         $servers.other.command -ne 'fixture.exe' -or $servers.other.type -ne 'stdio' -or $servers.other.args[0] -ne 'keep') {
       throw 'Unexpected registration or damaged existing MCP settings'
     }
+    Stop-TestApp $hwnd
+  } finally { if (!$gui.HasExited) { $gui.Kill() } }
+}
+# Simulate a prior desktop release with two overlaid source files. Only the
+# old test client uses a fixture transport. The installed asset is the real
+# freshly built GUI with its normal launcher, paths and offline self-check.
+if ($portable) {
+  $build = (Resolve-Path -LiteralPath '.\WorkBuddy Proxy.exe').Path
+  $versionFile = (Resolve-Path './internal/buildinfo/version.go').Path
+  $clientFile = (Resolve-Path './internal/update/release.go').Path
+  $oldVersion = Join-Path $profileDir 'version.go'
+  $offline = Join-Path $profileDir 'client.go'
+  $overlayPath = Join-Path $profileDir 'overlay.json'
+  'package buildinfo; const Version = "v0.0.1"' | Set-Content -LiteralPath $oldVersion -Encoding utf8NoBOM
+  (Get-Content $clientFile -Raw).Replace('func transport()', 'func liveTransport()') |
+    Set-Content -LiteralPath $offline -Encoding utf8NoBOM
+  $replace = @{}
+  $replace[$clientFile] = $offline
+  $replace[$versionFile] = $oldVersion
+  $replace[(Join-Path $pwd 'internal/update/fixture.go')] = (Resolve-Path './internal/update/testdata/github.go').Path
+  @{Replace=$replace} | ConvertTo-Json | Set-Content -LiteralPath $overlayPath -Encoding utf8NoBOM
+  go build -overlay "$overlayPath" -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui -X main.desktopBuild=1" -o "$exe" .
+  if ($LASTEXITCODE -ne 0) { throw 'Could not build isolated update fixture' }
+  $env:TEST_DESKTOP_VERSION = $health.version
+  $env:TEST_DESKTOP_BUILD = $build
+  $beforeUpdate = (Get-FileHash -LiteralPath $mcpFile).Hash
+  $gui = Start-TestApp $false
+  try {
+    $hwnd = Wait-TestWindow
+    $button = [DesktopTest]::GetDlgItem($hwnd,109)
+    Send-TestMessage $button 245
+    Complete-TestDialog $hwnd 7
+    Start-Sleep -Milliseconds 500
+    if ($gui.HasExited -or (Get-FileHash $exe).Hash -eq (Get-FileHash $build).Hash) { throw 'Declining update must not replace the app' }
+    Send-TestMessage $button 245
+    Complete-TestDialog $hwnd 6
+    if (!$gui.WaitForExit(40000) -or $gui.ExitCode -ne 0) { throw 'App did not exit for update' }
+    $limit = (Get-Date).AddSeconds(20)
+    do {
+      Start-Sleep -Milliseconds 250
+      $nextApp = @(Get-Process -Name 'WorkBuddy-Proxy-x64' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 })
+      if ((Get-Date) -gt $limit) { throw 'New desktop did not come back' }
+    } until ($nextApp.Count -eq 1)
+    $gui = $nextApp[0]
+    $hwnd = Wait-TestWindow
+    $after = Invoke-RestMethod 'http://127.0.0.1:8765/healthz' -NoProxy -TimeoutSec 4
+    if ($after.version -ne $health.version -or (Get-FileHash $exe).Hash -ne (Get-FileHash $build).Hash -or
+        (Get-FileHash -LiteralPath $mcpFile).Hash -ne $beforeUpdate) { throw 'Unexpected desktop upgrade result' }
+    Assert-ConfirmationMode $hwnd 110
     Stop-TestApp $hwnd
   } finally { if (!$gui.HasExited) { $gui.Kill() } }
 }

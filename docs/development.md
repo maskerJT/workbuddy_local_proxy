@@ -1,6 +1,6 @@
 # 开发和发布
 
-v0.4.1 的 Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更新版本，依赖 `github.com/Microsoft/go-winio` 和 `golang.org/x/sys`，版本由 `go.mod` 和 `go.sum` 固定。用户运行发布包无需安装 Go 或额外运行时。macOS 和 Linux 可使用命令行聊天代理。
+v0.5.0 的 Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更新版本，依赖 `github.com/Microsoft/go-winio` 和 `golang.org/x/sys`，版本由 `go.mod` 和 `go.sum` 固定。用户运行发布包无需安装 Go 或额外运行时。macOS 和 Linux 可使用命令行聊天代理。
 
 | 位置 | 职责 |
 | --- | --- |
@@ -9,6 +9,7 @@ v0.4.1 的 Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.
 | `internal/connector` | 识别 `.workbuddy` 和 `.workbuddy-ai`，在选定的用户目录中经确认补充缺失的 `openai-images` |
 | `internal/bridge` | Windows 本机命名管道，核对两端进程用户和程序路径，传递生图请求与结果 |
 | `internal/images` | MCP stdio、握手状态、会话密钥、独立凭据、生图确认及 PNG 保存 |
+| `internal/update` | 检查 GitHub 正式版、下载完整性校验、Windows 原位替换与重启 |
 | `internal/upstream`、`internal/buildinfo` | 官方上游地址、网络策略、脱敏错误类别及版本号 |
 
 ## 进程和密钥边界
@@ -17,7 +18,14 @@ v0.4.1 的 Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.
 
 - 桌面版每次启动默认开启本次复用。仅普通 `POST /v1/responses` 在同一次启用期间收到上游 HTTP 200 的 JSON 或 SSE 响应头后，才暂存符合条件的密钥。跳过连接测试、错误响应及带有 `OpenAI-Organization` 或 `OpenAI-Project` 的请求。关闭复用、退出或遇到不同的有效密钥会清空会话密钥，换密钥时暂停复用。命令行聊天入口不启用此功能。
 - 默认连接器经命名管道传递提示词和画幅，由桌面主进程确认并提交生图请求。管道不传密钥，聊天 HTTP 端口不提供生图路由。桌面连接器需要主程序运行。旧命令行连接器在桌面应用未运行时可独立工作，显式指定 `--proxy-port` 时始终使用独立凭据。
-- 用户选择独立模式时，可通过 `wbproxy images` 将生图凭据保存到 Windows 凭据管理器。两种方式均须逐次确认，详见[生图说明](images.md)。
+- 用户选择独立模式时，可通过 `wbproxy images` 将生图凭据保存到 Windows 凭据管理器。桌面入口按用户选择处理生图确认，独立 CLI 默认仍逐次确认。仅「始终免确认」将 DWORD 值 `1` 写入 `HKCU\Software\WorkBuddyLocalProxy\SkipImageConfirmation`，其他两种模式均清除此值。读取失败时恢复逐次确认。详见[生图说明](images.md)。
+
+## Windows 桌面版更新
+
+1. 仅点击「检查更新」时，通过独立的 HTTPS 请求访问本项目的 GitHub Releases 最新正式版 API。请求不带模型密钥、提示词或用户配置。只接受更高的 `v主版本.次版本.修订号`，按当前程序架构选择对应的单文件 EXE。
+2. 用户确认后才从固定仓库和标签下载。重定向限 GitHub 发布资源域名。下载上限 64 MiB，校验长度与 GitHub 发布元数据中的 SHA-256。临时文件在执行前核对摘要，执行 `-version` 和 `-check` 离线检查。发布源和摘要来自同一个 GitHub 仓库，校验无法替代发布者签名。
+3. 若有对话或生图正在处理，本次更新停止。原程序先改名备份，新程序就位后重新核对摘要，再从原路径启动。替换或进程创建失败时尝试恢复备份。新版等旧进程退出后再接管本机端口。旧连接器仍占用原程序时可能留下 `.previous` 文件。
+4. 只更新桌面程序。PowerShell 安装用户如需同步更新命令行工具，请按 README 重新运行安装命令。
 
 ## 本地验证
 
