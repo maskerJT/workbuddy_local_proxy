@@ -74,7 +74,7 @@ func runDesktop() {
 		return
 	}
 	restarted := len(os.Args) == 4
-	if restarted && !update.Finish(os.Args[2], os.Args[3]) {
+	if restarted && !update.WaitForParent(os.Args[2]) {
 		alert(0, "旧版尚未正常退出。请退出后重新打开桌面应用。")
 		return
 	}
@@ -133,6 +133,7 @@ func runDesktop() {
 	a.connected = images.Connected(0)
 	a.notice = "本机直连 · 支持系统 TUN。最小化可继续运行，关闭窗口退出。"
 	if restarted {
+		a.previousDigest = os.Args[3]
 		a.notice = "已更新至 " + buildinfo.Version + "。请重新聊一句以复用密钥。"
 	}
 	if prefsErr != nil {

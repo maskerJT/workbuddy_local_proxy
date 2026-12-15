@@ -61,6 +61,17 @@ func (r *Release) prepare(ctx context.Context, target string, download func(cont
 	if err != nil || !info.Mode().IsRegular() || !filepath.IsAbs(target) {
 		return nil, ErrWrite
 	}
+	// Windows path-based Stat may resolve the file ID lazily. Snapshot it
+	// from an actual handle before another installer can replace the path.
+	current, err := os.Open(target)
+	if err != nil {
+		return nil, ErrWrite
+	}
+	info, err = current.Stat()
+	current.Close()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, ErrWrite
+	}
 	f, err := os.CreateTemp(stageDir(target), ".wbproxy-*.exe")
 	if err != nil {
 		return nil, ErrWrite
@@ -206,14 +217,10 @@ func (p *Prepared) replace(start func(string, string) error) error {
 	return restore()
 }
 
-// Finish uses no caller-provided paths. Only the exact previous binary, at
-// the expected sibling path and with matching contents, can be cleaned up.
-func Finish(pid, hash string) bool {
+// WaitForParent lets the old GUI release its window, pipe and HTTP port.
+func WaitForParent(pid string) bool {
 	parent, err := strconv.Atoi(pid)
 	if err != nil || parent <= 0 || parent != os.Getppid() {
-		return false
-	}
-	if _, err := hex.DecodeString(hash); err != nil || len(hash) != 64 {
 		return false
 	}
 	if h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(parent)); err == nil {
@@ -223,10 +230,22 @@ func Finish(pid, hash string) bool {
 			return false
 		}
 	}
+	return true
+}
+
+// Finish uses no caller-provided paths. Only the exact previous binary, at
+// the expected sibling path and with matching contents, can be cleaned up.
+// The new process calls this after its listeners and window are ready.
+func Finish(hash string) {
+	if len(hash) != 64 {
+		return
+	}
+	if _, err := hex.DecodeString(hash); err != nil {
+		return
+	}
 	if exe, err := os.Executable(); err == nil {
 		cleanup(backupPath(exe, hash), hash)
 	}
-	return true
 }
 
 func cleanup(path, hash string) {

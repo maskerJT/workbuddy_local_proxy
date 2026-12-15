@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/sys/windows"
 	"workbuddy_local_proxy/internal/connector"
+	"workbuddy_local_proxy/internal/update"
 )
 
 // Native Win32 controls and a single UI thread. All UI text is local and no
@@ -221,6 +222,9 @@ func (a *desktop) runWindow() bool {
 	a.syncConfirmation()
 	user("ShowWindow", a.hwnd, 5)
 	user("UpdateWindow", a.hwnd)
+	if a.previousDigest != "" {
+		update.Finish(a.previousDigest)
+	}
 	user("SetTimer", a.hwnd, 1, 1000, 0)
 	user("PostMessageW", a.hwnd, 0x8001, 0, 0)
 	var m message

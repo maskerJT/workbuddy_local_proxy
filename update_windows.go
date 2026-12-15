@@ -13,9 +13,10 @@ import (
 // The worker never touches a window or an API key. Win32's UI thread polls
 // its single pending result so a slow network doesn't block the message loop.
 type desktopUpdate struct {
-	updating bool
-	updates  chan updateResult
-	work     sync.WaitGroup
+	previousDigest string
+	updating       bool
+	updates        chan updateResult
+	work           sync.WaitGroup
 }
 type updateResult struct {
 	release  *update.Release

@@ -27,7 +27,8 @@ func TestMain(m *testing.M) {
 		case "-check":
 			return
 		case "--after-update":
-			if len(os.Args) == 4 && Finish(os.Args[2], os.Args[3]) {
+			if len(os.Args) == 4 && WaitForParent(os.Args[2]) {
+				Finish(os.Args[3])
 				_ = os.WriteFile(dest+".restarted", []byte("ok"), 0600)
 			}
 			return
@@ -158,5 +159,39 @@ func TestRejectAndRestore(t *testing.T) {
 				t.Fatal("unexpected staging file")
 			}
 		})
+	}
+}
+
+func TestAnotherInstallerWon(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "app.exe")
+	temp := filepath.Join(dir, "new.exe")
+	if err := os.WriteFile(target, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := f.Stat()
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := move(target, target+".bak"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(temp, []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := Prepared{target: target, temp: temp, digest: checksum([]byte("new")), original: original}
+	if err := p.replace(func(string, string) error { t.Fatal("replaced unexpected file"); return nil }); !errors.Is(err, ErrReplace) {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "other" {
+		t.Fatal("lost replacement")
 	}
 }

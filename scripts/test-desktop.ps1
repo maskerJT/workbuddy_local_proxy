@@ -87,8 +87,13 @@ function Wait-TestWindow {
   return $hwnd
 }
 function Stop-TestApp($hwnd) {
+  # The post-upgrade GUI is discovered via Get-Process, not Start(). Keep
+  # its process handle open so .NET can read the exit status after WM_CLOSE.
+  [void]$gui.Handle
+  Write-Host "Closing test app from line $($MyInvocation.ScriptLineNumber) (portable=$portable)"
   Send-TestMessage $hwnd 16
-  if (!$gui.WaitForExit(7000) -or $gui.ExitCode -ne 0) { throw 'App did not exit cleanly' }
+  if (!$gui.WaitForExit(10000)) { throw "Window did not close (line $($MyInvocation.ScriptLineNumber))" }
+  if ($gui.ExitCode -ne 0) { throw "Exit status [$($gui.ExitCode)] at line $($MyInvocation.ScriptLineNumber)" }
   if (Test-Path -LiteralPath $otherSettings) { throw 'Created a second WorkBuddy profile' }
 }
 function Complete-TestDialog($hwnd, [int]$answer) {
