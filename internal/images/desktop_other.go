@@ -4,24 +4,16 @@ package images
 
 import (
 	"context"
-	"errors"
 	"os"
 )
 
-type confirmationKey string
+func copyImageConfig(string) bool { return false }
 
-const userConfirmation confirmationKey = ""
+var ConfirmDesktop func(context.Context, string, string) bool
 
-func (confirmationKey) read() (bool, error) { return false, nil }
-func (confirmationKey) write(always bool) error {
-	if always {
-		return errors.ErrUnsupported
-	}
-	return nil
+func confirmImage(ctx context.Context, a imageArgs) bool {
+	return ConfirmDesktop != nil && ConfirmDesktop(ctx, a.Prompt, a.size())
 }
-
-func copyImageConfig(string) bool                  { return false }
-func confirmImage(context.Context, imageArgs) bool { return false }
 
 // Link a complete file without overwriting a pre-existing destination.
 // The caller always removes the temporary name.

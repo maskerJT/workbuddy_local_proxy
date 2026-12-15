@@ -1,3 +1,5 @@
+//go:build !darwin
+
 // Package buildinfo identifies this build across CLI, MCP and HTTP responses.
 package buildinfo
 

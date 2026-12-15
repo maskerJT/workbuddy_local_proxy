@@ -1,0 +1,34 @@
+name: macOS
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Test the desktop, local bridge and isolated update channel
+        run: |
+          go vet ./...
+          go test -race ./...
+      - name: Build both Mac architectures and verify local signatures
+        run: |
+          for cpu in arm64 amd64; do
+            GOARCH="$cpu" ./scripts/build-macos.sh "dist/$cpu"
+            (cd "dist/$cpu" && shasum -a 256 -c SHA256SUMS.txt)
+            codesign --verify --deep --strict "dist/$cpu/WorkBuddy Proxy.app"
+          done
+          "dist/$(go env GOARCH)/WorkBuddy Proxy.app/Contents/MacOS/WorkBuddyProxy" -check

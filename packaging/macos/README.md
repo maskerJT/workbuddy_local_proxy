@@ -1,0 +1,25 @@
+# 构建 WorkBuddy Proxy 的 macOS 版
+
+需要 macOS 13 或更新版本、Xcode Command Line Tools 和 Go 1.25 或更新版本。首次编译需要下载 `go.mod` 指定的依赖，已有模块缓存时可离线构建。
+
+在源码根目录执行以下命令。脚本默认写入 `dist/macos`，可将其他输出目录作为第一个参数。已有同名产物时脚本会退出，保留原文件。
+
+```sh
+./scripts/build-macos.sh
+(cd dist/macos && shasum -a 256 -c SHA256SUMS.txt)
+codesign --verify --deep --strict "dist/macos/WorkBuddy Proxy.app"
+```
+
+产物包括 `WorkBuddy Proxy.app`、对应架构的 ZIP 和校验文件。Apple 芯片对应 `arm64`，Intel 对应 `x64`。可用 `GOARCH=amd64 ./scripts/build-macos.sh dist/macos-intel` 单独构建 Intel 版。
+
+脚本使用本机临时签名，未进行 Apple 公证，也不会安装或打开应用。MCP 通过同一个可执行文件的 `-image-mcp` 参数启动。
+
+应用的 `Contents/Resources/source.tar.gz` 包含 macOS 源码、测试、图标和构建脚本。解压到空目录后可重复以上步骤。增加源文件时需同步修改脚本中的 `inputs` 清单。发布版本取自 `internal/buildinfo/version_darwin.go`，构建号写在 `packaging/macos/Info.plist`。默认使用随附的 `Proxy.icns`。如需根据透明母图 `ProxyKey.png` 重新打包图标，运行 `./scripts/build-macos-icon.sh`。
+
+## 独立更新
+
+Mac 版的「检查并更新」只识别项目正式发布的 `macos-vX.Y.Z` 标签，排除草稿和预发行版。按版本号选取最新版本后，只接受当前架构的 ZIP。用户确认后才会下载，核对包大小、GitHub SHA-256、应用标识、版本、架构、本地签名和离线自检结果，通过后原位替换并重启。运行中的对话或生图请求会阻止替换。独立更新不修改 Windows 的安装包和 Latest 标记。
+
+本地 v0.5.0 试用版尚未接入这个通道，需要手动升级一次。请把新版放回原位置。升级后先在 WorkBuddy 正常对话一次，恢复内存密钥复用。若旧的 MCP 进程仍在运行，可在 WorkBuddy 重新连接 openai-images。
+
+应用为独立社区工具。钥匙图标以 WorkBuddy 的绿色猫脸为参考，金色钥匙用于区分代理和原应用。

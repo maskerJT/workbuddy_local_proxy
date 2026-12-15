@@ -1,6 +1,6 @@
 # 开发和发布
 
-v0.5.0 的 Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更新版本，依赖 `github.com/Microsoft/go-winio` 和 `golang.org/x/sys`，版本由 `go.mod` 和 `go.sum` 固定。用户运行发布包无需安装 Go 或额外运行时。macOS 和 Linux 可使用命令行聊天代理。
+v0.5.0 的 Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更新版本，依赖 `github.com/Microsoft/go-winio` 和 `golang.org/x/sys`，版本由 `go.mod` 和 `go.sum` 固定。用户运行发布包无需安装 Go 或额外运行时。macOS 支持原生桌面应用，Linux 可使用命令行聊天代理。
 
 | 位置 | 职责 |
 | --- | --- |
@@ -47,6 +47,14 @@ go build -trimpath -buildvcs=false -ldflags '-H=windowsgui -X main.desktopBuild=
 macOS 或 Linux 可再运行 `go test -race ./...`。Windows 上请分别核验桌面入口、原命令行参数、HTTP 状态页、MCP 握手与断开，以及关闭复用后的状态。提交问题时请提供版本、复现步骤和脱敏状态码，勿附 API Key、真实会话或完整配置文件。
 
 运行 `go generate ./internal/appicon` 可重新生成两种架构的 Windows 图标与应用清单资源。
+
+## 发布 Mac 包
+
+1. 只调整 `internal/buildinfo/version_darwin.go` 的版本号和 `packaging/macos/Info.plist` 的构建号。运行测试，按[构建说明](../packaging/macos/README.md)打包 Apple 芯片和 Intel 两个版本，合并各自的 SHA256SUMS.txt。
+2. 使用独立的 `macos-vX.Y.Z` 标签，指向包含 Mac 代码的已测试提交。先创建草稿，上传两个 macOS ZIP 和校验文件。发布时显式选择 `--latest=false`，保留 Windows 的 Latest 和 PowerShell 安装固定版本。
+3. 比对发布前后的 Windows Latest 标签、文件名和 SHA-256，确认没有改变。验证两个 Mac ZIP 与校验文件匹配，并用「检查并更新」核对 Mac 通道。
+
+Mac 版只读取本仓库的 GitHub Releases 列表，忽略草稿、预发布和非 Mac 标签，按语义版本号选择最新版。每次检查最多读取 10 页，每页 30 条，无法完整读取时停止。下载仅接受对应架构的文件名、版本、固定来源和 SHA-256。Windows 保留 `/releases/latest` 与 `vX.Y.Z` 标签。
 
 ## 发布 Windows 包
 

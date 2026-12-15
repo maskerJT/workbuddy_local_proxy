@@ -1,5 +1,5 @@
 // WorkBuddy Local Proxy has two entry points into the same executable.
-// Double-clicking the original EXE starts chat. "wbproxy" shows command help.
+// Double-clicking the desktop app starts chat. "wbproxy" shows command help.
 package main
 
 import (
@@ -15,7 +15,7 @@ import (
 	"workbuddy_local_proxy/internal/images"
 )
 
-// Set only on the Windows GUI target. The same file is a silent stdio
+// Set only on desktop GUI targets. The same file is a silent stdio
 // connector when WorkBuddy runs it with -image-mcp.
 var desktopBuild string
 

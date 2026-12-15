@@ -38,6 +38,7 @@ type Release struct {
 	Size    int64
 	SHA256  string
 	arch    string
+	mac     bool
 }
 
 func assetName(arch string) string {
@@ -46,6 +47,19 @@ func assetName(arch string) string {
 		return "WorkBuddy-Proxy-x64.exe"
 	case "arm64":
 		return "WorkBuddy-Proxy-arm64.exe"
+	}
+	return ""
+}
+
+func (r *Release) asset() string {
+	if !r.mac {
+		return assetName(r.arch)
+	}
+	switch r.arch {
+	case "amd64":
+		return "WorkBuddy-Proxy-macOS-x64.zip"
+	case "arm64":
+		return "WorkBuddy-Proxy-macOS-arm64.zip"
 	}
 	return ""
 }
@@ -71,7 +85,7 @@ func parseVersion(tag string) []uint64 {
 }
 
 func (r *Release) valid() bool {
-	if r == nil || parseVersion(r.Version) == nil || assetName(r.arch) == "" || r.Size <= 0 || r.Size > maxBinary || len(r.SHA256) != sha256.Size*2 {
+	if r == nil || parseVersion(r.Version) == nil || r.asset() == "" || r.Size <= 0 || r.Size > maxBinary || len(r.SHA256) != sha256.Size*2 {
 		return false
 	}
 	_, err := hex.DecodeString(r.SHA256)
@@ -79,7 +93,11 @@ func (r *Release) valid() bool {
 }
 
 func (r *Release) url() string {
-	return assetBase + r.Version + "/" + assetName(r.arch)
+	tag := r.Version
+	if r.mac {
+		tag = "macos-" + tag
+	}
+	return assetBase + tag + "/" + r.asset()
 }
 
 // Check returns nil, nil for an equal or older stable release. arch is runtime.GOARCH.
@@ -87,6 +105,21 @@ func Check(ctx context.Context, current, arch string) (*Release, error) {
 	return check(ctx, current, arch, transport())
 }
 
+type releaseMetadata struct {
+	Tag               string `json:"tag_name"`
+	Draft, Prerelease *bool
+	Assets            []struct {
+		Name, State, Digest string
+		Size                int64
+		URL                 string `json:"browser_download_url"`
+	}
+}
+
+func (m releaseMetadata) stable() bool {
+	return m.Draft != nil && !*m.Draft && m.Prerelease != nil && !*m.Prerelease
+}
+
+// The existing Windows channel tracks only the repository's Latest release.
 func check(ctx context.Context, current, arch string, tr http.RoundTripper) (*Release, error) {
 	local := parseVersion(current)
 	name := assetName(arch)
@@ -102,17 +135,8 @@ func check(ctx context.Context, current, arch string, tr http.RoundTripper) (*Re
 	if err != nil {
 		return nil, requestError(err)
 	}
-	var meta struct {
-		Tag               string `json:"tag_name"`
-		Draft, Prerelease *bool
-		Assets            []struct {
-			Name, State, Digest string
-			Size                int64
-			URL                 string `json:"browser_download_url"`
-		}
-	}
-	if len(body) > maxMetadata || json.Unmarshal(body, &meta) != nil ||
-		meta.Draft == nil || *meta.Draft || meta.Prerelease == nil || *meta.Prerelease {
+	var meta releaseMetadata
+	if len(body) > maxMetadata || json.Unmarshal(body, &meta) != nil || !meta.stable() {
 		return nil, ErrRelease
 	}
 	remote := parseVersion(meta.Tag)
@@ -122,13 +146,18 @@ func check(ctx context.Context, current, arch string, tr http.RoundTripper) (*Re
 	if slices.Compare(remote, local) <= 0 {
 		return nil, nil
 	}
+	return meta.selectAsset(meta.Tag, arch, false)
+}
+
+func (meta releaseMetadata) selectAsset(version, arch string, mac bool) (*Release, error) {
+	name := (&Release{arch: arch, mac: mac}).asset()
 	var found *Release
 	for _, a := range meta.Assets {
 		if a.Name != name {
 			continue
 		}
 		digest, ok := strings.CutPrefix(a.Digest, "sha256:")
-		r := &Release{Version: meta.Tag, Size: a.Size, SHA256: digest, arch: arch}
+		r := &Release{Version: version, Size: a.Size, SHA256: digest, arch: arch, mac: mac}
 		if found != nil || !ok || a.State != "uploaded" || !r.valid() || a.URL != r.url() {
 			return nil, ErrRelease
 		}
@@ -197,14 +226,15 @@ func get(ctx context.Context, tr http.RoundTripper, address string, timeout time
 		return nil, ErrRelease
 	}
 	req.Header.Set("User-Agent", "WorkBuddy-Local-Proxy")
-	if address == latestAPI {
+	isAPI := strings.HasPrefix(address, "https://api.github.com/")
+	if isAPI {
 		req.Header.Set("Accept", "application/vnd.github+json")
 	}
 	client := http.Client{Transport: tr, Timeout: timeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
 		// The API must answer directly. A versioned asset may redirect once
 		// to a GitHub release CDN, never to an arbitrary user-controlled host.
 		u := next.URL
-		if address == latestAPI || len(via) != 1 || u.Scheme != "https" || u.User != nil ||
+		if isAPI || len(via) != 1 || u.Scheme != "https" || u.User != nil ||
 			(u.Host != "release-assets.githubusercontent.com" && u.Host != "objects.githubusercontent.com") {
 			return ErrIntegrity
 		}

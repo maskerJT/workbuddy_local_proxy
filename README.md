@@ -2,33 +2,50 @@
 
 [![CI](https://github.com/maskerJT/workbuddy_local_proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/maskerJT/workbuddy_local_proxy/actions/workflows/ci.yml)
 [![Windows installer](https://github.com/maskerJT/workbuddy_local_proxy/actions/workflows/installer.yml/badge.svg)](https://github.com/maskerJT/workbuddy_local_proxy/actions/workflows/installer.yml)
+[![macOS](https://github.com/maskerJT/workbuddy_local_proxy/actions/workflows/macos.yml/badge.svg)](https://github.com/maskerJT/workbuddy_local_proxy/actions/workflows/macos.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-informational)](LICENSE)
 
-**双击一个 Windows App，同时使用 GPT 对话和 OpenAI 生图。** 一个窗口显示聊天代理、MCP 连接和复用状态。无需安装 Python 或 Node.js，桌面入口不会打开终端或浏览器。
+**双击 WorkBuddy Proxy，同时使用 GPT 对话和 OpenAI 生图。** 一个窗口显示聊天代理、MCP 连接和复用状态。无需安装 Python 或 Node.js，桌面入口不会打开终端或浏览器。
 
 [**下载 Windows x64 单文件 App（Intel / AMD）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/WorkBuddy-Proxy-x64.exe)　·　[**Windows ARM64 单文件 App**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/WorkBuddy-Proxy-arm64.exe)
+
+[**下载 Mac 版（Apple 芯片）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.5.1/WorkBuddy-Proxy-macOS-arm64.zip)　·　[**下载 Mac 版（Intel）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.5.1/WorkBuddy-Proxy-macOS-x64.zip)　·　[Mac 校验值](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.5.1/SHA256SUMS.txt)
+
+Mac 和 Windows 独立发版。Mac 用 `macos-v` 标签，Windows 沿用 GitHub 的 Latest。请按平台下载，勿混用更新包。本项目由社区独立维护。
 
 ![Windows 桌面版同时显示 GPT 对话和生图 MCP 状态](docs/desktop.png)
 
 *上图为 Windows 自动化测试窗口，使用模拟客户端完成握手，未执行付费请求。*
 
-**从 v0.4.1 或更早的版本升级**　旧版没有更新按钮。先退出 WorkBuddy 和代理，下载上方对应的 EXE 放回原目录，保留原文件名。已通过 PowerShell 安装的用户可以重新运行下方安装命令。左上角显示 v0.5.0 即可使用新功能。
+**Windows 从 v0.4.1 或更早的版本升级**　旧版没有更新按钮。先退出 WorkBuddy 和代理，下载上方对应的 EXE 放回原目录，保留原文件名。已通过 PowerShell 安装的用户可以重新运行下方安装命令。左上角显示 v0.5.0 即可使用新功能。
+
+## macOS 桌面版
+
+支持 macOS 13 或更新版本。在「关于本机」查看芯片类型，下载对应的 ZIP 并解压，或按[构建说明](packaging/macos/README.md)自行编译。应用采用本机临时签名，未做 Apple 公证。请核对下载来源和 SHA-256。认准绿色猫脸左上角的金色钥匙。将 `WorkBuddy Proxy.app` 放入个人应用程序目录，之后在固定位置双击。首次打开时会显示代理主窗口，同时在后台打开已安装的 WorkBuddy。关闭窗口后仍可转发请求，点 Dock 图标或重新双击应用可找回主窗口，按 `⌘Q` 退出。无需登录启动项。
+
+**Mac 更新**　v0.5.1 起，点击「检查并更新」即可查询本机架构适用的 [Mac 正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/tag/macos-v0.5.1)。确认后自动下载、校验、原位安装并重启。若有正在处理的请求，本次不会替换。原 v0.5.0 试用版需要手动升级一次。重启后请先聊一句恢复内存密钥复用。
+
+在 WorkBuddy 自定义模型中使用 `http://127.0.0.1:8765/v1` 和 `gpt-6.2-sol`，开启 Responses API 与工具调用。密钥只填写在 WorkBuddy 内。已有相同配置可以直接沿用。点击「接入生图」，以客户端显示的路径选择 `~/.workbuddy-ai/mcp.json` 或 `~/.workbuddy/mcp.json`。英文版 WorkBuddy AI 的入口为 **Experts · Skills · Connectors → Connectors → Custom connectors**。检查 `openai-images` 指向刚安装的应用后，再点击 Trust 并启用。
+
+启动后先用自定义模型成功对话一次，再点击「复制生图指令」，粘贴到聊天框并补充描述。生图使用 OpenAI API 额度，默认每次确认，图片保存到 `~/WorkBuddy Images`。关闭复用会清除内存中的密钥，Mac 版此时暂停生图。「已配置」指配置文件中的命令与本应用匹配，客户端完成握手时显示「已连接」，空闲释放连接后可以回到「已配置」。
+
+![Mac 主窗口在独立测试客户端握手期间的状态，未调用付费接口](docs/desktop-macos.png)
 
 ## 主页上的新选项
 
-**检查更新**　点击后只查询本项目的 [GitHub 最新正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest)。看到版本和下载大小，确认后才下载。程序会核对文件大小、SHA-256 和版本并执行离线自检，通过后在原路径替换桌面 EXE 并自动重启。MCP 配置与快捷方式不变。重启后请重新聊一句以复用密钥。不会定时检查或更新命令行工具。
+**Windows 检查更新**　点击后只查询本项目的 [GitHub 最新正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest)。看到版本和下载大小，确认后才下载。程序会核对文件大小、SHA-256 和版本并执行离线自检，通过后在原路径替换桌面应用并自动重启。MCP 配置与快捷方式不变。重启后请重新聊一句以复用密钥。不会定时检查或更新命令行工具。
 
 **生图确认**　选择要使用的方式。密钥复用和生图确认可以分别设置。
 
 | 选项 | 何时需要确认 |
 | --- | --- |
-| 每次确认（默认） | 每次生图前显示提示词与画幅，点「是」才提交 |
+| 每次确认（默认） | 每次生图前显示提示词与画幅，确认后才提交 |
 | 本次免确认 | 本次启动期间直接提交，退出或更新重启后恢复每次确认 |
-| 始终免确认 | 为当前 Windows 用户保存选择，重启仍有效。选择其他方式即可取消 |
+| 始终免确认 | 为当前系统用户保存选择，重启仍有效。选择其他方式即可取消 |
 
 **免确认仍会产生 OpenAI API 费用。** 启用时会先提醒一次。启用后，所有通过此桌面应用提交的生图请求都可直接发送完整提示词，包括自动重试。仅在信任调用方时使用。WorkBuddy 自身的工具授权仍然有效。
 
-## 首次使用
+## Windows 首次使用
 
 1. 把下载的 EXE 放到固定文件夹，保留文件名。关闭旧版聊天代理，双击新版。已有 TUN 保持开启即可。应用会尝试打开本机 WorkBuddy，找不到时请手动打开。
 2. 核对提示中的配置路径，确认添加生图工具。应用只会在当前用户的 [WorkBuddy MCP 配置](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) 里新增缺失的 `openai-images`。应用会识别 `.workbuddy-ai` 和 `.workbuddy`。同时存在两个目录或无法判断时，按客户端「添加 MCP 服务器」显示的文件路径选择。原有配置不会被覆盖。旧版连接器指向其他目录时，请点「复制配置」，在 WorkBuddy 更新原连接器，必要时重启客户端。
@@ -44,7 +61,7 @@
 
 [聊天配置与错误排查](docs/chat.md) · [生图权限、密钥复用和独立模式](docs/images.md) · [版本及 SHA-256 校验值](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest)。发布文件未做代码签名。
 
-## 安装桌面快捷方式和命令行
+## Windows 安装桌面快捷方式和命令行
 
 在 Windows PowerShell 5.1 或 PowerShell 7 中运行下面一行。它会下载并执行[本项目的安装脚本](install.ps1)，请先确认信任该来源。
 
