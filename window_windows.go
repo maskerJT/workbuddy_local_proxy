@@ -130,7 +130,7 @@ func (a *desktop) copy(s, success string) {
 	}
 }
 
-const clientW, clientH = 646, 520
+const clientW, clientH = 646, 565
 
 func (w *window) px(v int) uintptr { return uintptr((v*int(w.dpi) + 48) / 96) }
 func (w *window) repaint()         { user("InvalidateRect", w.hwnd, 0, 0) }
@@ -186,18 +186,29 @@ func (a *desktop) runWindow() bool {
 		id, x, y, width int
 		text            string
 	}{
+		{updateID, 317, 26, 122, "检查更新"},
 		{launchID, 452, 26, 168, "打开 WorkBuddy"},
 		{addressID, 491, 163, 102, "复制地址"},
 		{modelID, 491, 210, 102, "复制模型"},
-		{connectID, 52, 385, 116, "接入生图"},
-		{configID, 180, 385, 116, "复制配置"},
-		{shareID, 308, 385, 116, "关闭复用"},
-		{folderID, 436, 385, 157, "打开图片文件夹"},
-		{testID, 499, 463, 121, "检测网络"},
+		{askID, 164, 384, 125, "每次确认"},
+		{onceID, 310, 384, 131, "本次免确认"},
+		{alwaysID, 464, 384, 133, "始终免确认"},
+		{connectID, 52, 430, 116, "接入生图"},
+		{configID, 180, 430, 116, "复制配置"},
+		{shareID, 308, 430, 116, "关闭复用"},
+		{folderID, 436, 430, 157, "打开图片文件夹"},
+		{testID, 499, 508, 121, "检测网络"},
 	} {
+		style := uintptr(0x50010000)
+		if b.id >= askID && b.id <= alwaysID {
+			style |= 4
+		} // BS_RADIOBUTTON, selected after consent
+		if b.id == askID || b.id == connectID {
+			style |= 0x20000
+		} // WS_GROUP
 		str := wide(b.text)
 		h := user("CreateWindowExW", 0, uintptr(unsafe.Pointer(buttonClass)), uintptr(unsafe.Pointer(str)),
-			0x50010000, a.px(b.x), a.px(b.y), a.px(b.width), a.px(34), a.hwnd, uintptr(b.id), a.instance, 0)
+			style, a.px(b.x), a.px(b.y), a.px(b.width), a.px(34), a.hwnd, uintptr(b.id), a.instance, 0)
 		runtime.KeepAlive(str)
 		if h == 0 {
 			user("DestroyWindow", a.hwnd)
@@ -207,6 +218,7 @@ func (a *desktop) runWindow() bool {
 		user("SendMessageW", h, 0x30, a.fonts[0], 1)
 	}
 	runtime.KeepAlive(buttonClass)
+	a.syncConfirmation()
 	user("ShowWindow", a.hwnd, 5)
 	user("UpdateWindow", a.hwnd)
 	user("SetTimer", a.hwnd, 1, 1000, 0)
@@ -239,6 +251,12 @@ func (a *desktop) dispatch(hwnd, msg, wp, lp uintptr) uintptr {
 		}
 	case 0x0113:
 		a.refresh(false)
+	case 0x135, 0x138: // WM_CTLCOLORBTN / WM_CTLCOLORSTATIC
+		if lp != 0 && (lp == a.buttons[askID] || lp == a.buttons[onceID] || lp == a.buttons[alwaysID]) {
+			gdi("SetBkColor", wp, colorRef(white))
+			return gdi("GetStockObject", 0)
+		}
+		return user("DefWindowProcW", hwnd, msg, wp, lp)
 	case 0x0f:
 		a.paint(hwnd)
 	case 0x14:

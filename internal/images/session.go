@@ -14,11 +14,12 @@ import (
 // Session lives only in the desktop process. A connector can request an image
 // but cannot ask for the credential. No HTTP or MCP method can enable sharing.
 type Session struct {
-	mu     sync.Mutex
-	mode   Mode
-	key    []byte
-	epoch  uint64
-	cancel context.CancelFunc
+	mu           sync.Mutex
+	mode         Mode
+	confirmation Confirmation
+	key          []byte
+	epoch        uint64
+	cancel       context.CancelFunc
 }
 
 type Mode uint8
@@ -110,6 +111,11 @@ func (s *Session) generate(ctx context.Context, g imageGenerator, args imageArgs
 		return "", errors.New("请在 WorkBuddy Proxy 中确认本次复用，并用已配置的自定义模型成功发送一条普通对话。")
 	case Shared:
 		key = string(s.key)
+	}
+	// Snapshot the desktop preference for this call only. A pending prompt
+	// still requires an answer, and a standalone generator always prompts.
+	if s.confirmation == SkipThisRun || s.confirmation == SkipAlways {
+		g.confirm = func(ctx context.Context, _ imageArgs) bool { return ctx.Err() == nil }
 	}
 	job, cancel := context.WithCancel(ctx)
 	s.cancel = cancel

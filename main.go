@@ -20,7 +20,7 @@ import (
 var desktopBuild string
 
 func main() {
-	if desktopBuild == "1" && len(os.Args) == 1 {
+	if desktopBuild == "1" && (len(os.Args) == 1 || (len(os.Args) == 4 && os.Args[1] == "--after-update")) {
 		runDesktop()
 		return
 	}

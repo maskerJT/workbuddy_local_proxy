@@ -66,8 +66,8 @@ func (a *desktop) paint(hwnd uintptr) {
 	gdi("SelectObject", c.dc, gdi("GetStockObject", 8)) // NULL_PEN
 	c.box(0, 0, clientW+1, clientH+1, 0, surface)
 	user("DrawIconEx", c.dc, c.px(27), c.px(21), a.icon, c.px(44), c.px(44), 0, 0, 3)
-	c.text(84, 14, 340, 32, 3, ink, appTitle)
-	c.text(85, 46, 345, 22, 0, muted, "本地工作台     /     "+buildinfo.Version)
+	c.text(84, 14, 228, 32, 3, ink, appTitle)
+	c.text(85, 46, 227, 22, 0, muted, "本地工作台     /     "+buildinfo.Version)
 	chatLabel, chatNote := a.chatInfo()
 	c.box(25, 84, 596, 181, 16, white)
 	c.text(52, 101, 380, 28, 2, ink, "GPT 对话")
@@ -80,19 +80,20 @@ func (a *desktop) paint(hwnd uintptr) {
 		c.text(127, y, 342, 34, 1, ink, line.value)
 	}
 	imageState, mode := a.imageInfo()
-	c.box(25, 280, 596, 162, 16, white)
+	c.box(25, 280, 596, 207, 16, white)
 	c.text(52, 297, 392, 28, 2, ink, "生图 MCP")
 	c.pill(297, imageState, a.connected)
 	c.text(52, 329, 540, 24, 0, muted, mode)
-	tip := "请核对 MCP 配置目录，启用 openai-images。"
+	tip := "在「自定义连接器」里信任并启用 openai-images。"
 	if path := a.profile.RelativePath(); path != "" {
-		tip = "配置文件   " + path + "    ·    请启用 openai-images"
+		tip = "配置文件   " + path + "    ·    请信任并启用 openai-images"
 	}
 	if a.connected {
 		tip = "已完成本机握手。请在对话中指定 openai_generate_image。"
 	}
 	c.text(52, 352, 540, 24, 0, teal, tip)
-	c.text(27, 460, 455, 40, 0, muted, a.notice)
+	c.text(52, 384, 104, 34, 0, ink, "生图确认")
+	c.text(27, 505, 455, 40, 0, muted, a.notice)
 	gdi("BitBlt", dc, 0, 0, w, h, c.dc, 0, 0, 0xcc0020)
 	gdi("SelectObject", c.dc, original)
 	gdi("DeleteObject", bitmap)

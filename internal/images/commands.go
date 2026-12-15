@@ -114,7 +114,7 @@ func Setup(port int) error {
 	fmt.Println(config)
 	fmt.Println("\n1. WorkBuddy → 连接器 → 自定义连接器，粘贴以上 JSON 并保存。")
 	fmt.Println("2. 新建对话，指定只用 openai_generate_image，禁用替代工具和自动重试。")
-	fmt.Println("3. 本机弹窗确认后才向 OpenAI 发送提示词，每次 1 张，消耗 API 额度。")
+	fmt.Println("3. 独立运行时每次弹窗确认。通过桌面应用生图时遵循其确认选项。每次 1 张，消耗 OpenAI API 额度。")
 	fmt.Println("   请拒绝 WorkBuddy 内置 ImageGen 扣积分请求。图片保存到用户主目录的 WorkBuddy Images。")
 	return nil
 }
