@@ -9,11 +9,13 @@
 
 [**下载 Windows x64 单文件 App（Intel / AMD）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/WorkBuddy-Proxy-x64.exe)　·　[**Windows ARM64 单文件 App**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/WorkBuddy-Proxy-arm64.exe)
 
-[**下载 Mac 版（Apple 芯片）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.1/WorkBuddy-Proxy-macOS-arm64.zip)　·　[**下载 Mac 版（Intel）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.1/WorkBuddy-Proxy-macOS-x64.zip)　·　[Mac 校验值](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.1/SHA256SUMS.txt)
+[**下载 Mac 版（Apple 芯片）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.2/WorkBuddy-Proxy-macOS-arm64.zip)　·　[**下载 Mac 版（Intel）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.2/WorkBuddy-Proxy-macOS-x64.zip)　·　[Mac 校验值](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.2/SHA256SUMS.txt)
 
-**v0.7.1 两端同步发布，更新通道独立。** Windows 使用 GitHub Latest（`v0.7.1`），Mac 使用 `macos-v0.7.1`。Windows v0.5.0 及以上、Mac v0.5.1 及以上可直接点「检查并更新」（旧 Windows 版为「检查更新」），无需卸载。
+**v0.7.2 两端同步发布，更新通道独立。** Windows 使用 GitHub Latest（`v0.7.2`），Mac 使用 `macos-v0.7.2`。Windows v0.5.0 及以上、Mac v0.5.1 及以上可直接点「检查并更新」（旧 Windows 版为「检查更新」），无需卸载。
 
-## v0.7.1 快速设置
+本次修复了 Gemini 对话正常时「检测网络」仍显示「Google 响应异常」的问题。已有用户升级后无需更改地址或重新填写密钥。[检测说明](docs/chat.md#gemini-对话)
+
+## v0.7.2 快速设置
 
 在 WorkBuddy「设置 → 模型 → 添加模型 → 自定义」中，按需添加一个或两个服务商。**原有 GPT 配置保留，Gemini 新建一条**。先双击代理，密钥只填在 WorkBuddy 的对应模型中。
 
@@ -73,7 +75,7 @@
 
 支持 macOS 13 或更新版本。在「关于本机」查看芯片类型，下载对应的 ZIP 并解压，或按[构建说明](packaging/macos/README.md)自行编译。应用采用本机临时签名，未做 Apple 公证。请核对下载来源和 SHA-256。认准绿色猫脸左上角的金色钥匙。将 `WorkBuddy Proxy.app` 放入个人应用程序目录，之后在固定位置双击。首次打开时会显示代理主窗口，同时在后台打开已安装的 WorkBuddy。关闭窗口后仍可转发请求，点 Dock 图标或重新双击应用可找回主窗口，按 `⌘Q` 退出。无需登录启动项。
 
-**Mac 更新**　v0.5.1 起，点击「检查并更新」即可查询本机架构适用的 [Mac 正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/tag/macos-v0.7.1)。确认后自动下载、校验、原位安装并重启。若有正在处理的请求，本次不会替换。原 v0.5.0 试用版需要手动升级一次。重启后请先聊一句恢复内存密钥复用。
+**Mac 更新**　v0.5.1 起，点击「检查并更新」即可查询本机架构适用的 [Mac 正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/tag/macos-v0.7.2)。确认后自动下载、校验、原位安装并重启。若有正在处理的请求，本次不会替换。原 v0.5.0 试用版需要手动升级一次。重启后请先聊一句恢复内存密钥复用。
 
 在 WorkBuddy 自定义模型中使用 `http://127.0.0.1:8765/v1` 和 `gpt-6.3-astra` 或 `gpt-6.2-sol`，开启 Responses API 与工具调用。密钥只填写在 WorkBuddy 内。已有相同配置可以直接沿用。点击「接入生图」，以客户端显示的路径选择 `~/.workbuddy-ai/mcp.json` 或 `~/.workbuddy/mcp.json`。英文版 WorkBuddy AI 的入口为 **Experts · Skills · Connectors → Connectors → Custom connectors**。检查 `openai-images` 指向刚安装的应用后，再点击 Trust 并启用。
 

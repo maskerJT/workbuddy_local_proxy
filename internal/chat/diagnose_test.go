@@ -138,23 +138,49 @@ func TestDiagnosticNoSecretsOrStats(t *testing.T) {
 }
 
 func TestDesktopChecksBothNetworksWithoutKeys(t *testing.T) {
-	p := newProxy(testHost, mockTransport(func(req *http.Request) (*http.Response, error) {
-		if len(req.Header) != 0 || req.Method != "GET" || req.Body != nil {
-			t.Error("network check must be keyless")
+	for _, tc := range []struct {
+		code  int
+		media string
+		want  string
+	}{
+		{400, "application/json", "可达"},
+		{401, "application/json", "可达"},
+		{403, "application/json; charset=UTF-8", "可达"},
+		{200, "text/html", "响应异常"},
+		{307, "application/json", "响应异常"},
+		{403, "text/html", "响应异常"},
+		{404, "application/json", "响应异常"},
+		{429, "application/json", "响应异常"},
+		{503, "application/json", "响应异常"},
+		{0, "", "未连通"},
+	} {
+		var googleCalls int
+		p := newProxy(testHost, mockTransport(func(req *http.Request) (*http.Response, error) {
+			if len(req.Header) != 0 || req.Method != "GET" || req.Body != nil {
+				t.Error("network check must be keyless")
+			}
+			switch req.URL.String() {
+			case "https://api.openai.com/v1/models":
+				return nil, errors.New("sensitive")
+			case "https://generativelanguage.googleapis.com/v1beta/models":
+				googleCalls++
+				if tc.code == 0 {
+					return nil, errors.New("sensitive")
+				}
+				res := response(tc.code, tc.media, `{"error":{"message":"sensitive"}}`)
+				res.Header.Set("Location", "https://secret.invalid/")
+				return res, nil
+			default:
+				t.Error("unexpected network probe")
+				return nil, errors.New("bad route")
+			}
+		}))
+		p.record("gemini", 200, 0, "")
+		before := p.Snapshot()
+		msg := p.CheckNetworks(t.Context())
+		if googleCalls != 1 || p.Snapshot() != before || strings.Contains(msg, "sensitive") ||
+			!strings.Contains(msg, "OpenAI 未连通") || !strings.Contains(msg, "Google "+tc.want) {
+			t.Fatalf("%+v: Google calls=%d, result=%s", tc, googleCalls, msg)
 		}
-		switch req.URL.String() {
-		case "https://api.openai.com/v1/models":
-			return nil, errors.New("sensitive")
-		case "https://generativelanguage.googleapis.com/v1beta/openai/models":
-			return response(403, "application/json", "sensitive"), nil
-		default:
-			t.Error("unexpected network probe")
-			return nil, errors.New("bad route")
-		}
-	}))
-	before := p.Snapshot()
-	msg := p.CheckNetworks(t.Context())
-	if !strings.Contains(msg, "OpenAI 未连通") || !strings.Contains(msg, "Google 可达") || strings.Contains(msg, "sensitive") || p.Snapshot() != before {
-		t.Fatal(msg)
 	}
 }

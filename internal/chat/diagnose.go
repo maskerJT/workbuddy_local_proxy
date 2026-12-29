@@ -74,7 +74,9 @@ func (p *Proxy) CheckNetworks(ctx context.Context) string {
 func (p *Proxy) checkEndpoint(ctx context.Context, google bool) (int, string) {
 	url := upstream.BaseURL + "/v1/models"
 	if google {
-		url = upstream.GoogleBaseURL + "/v1beta/openai/models"
+		// An anonymous request to the OpenAI-compatible list can return 404.
+		// The native list exercises the same host and returns a JSON auth error.
+		url = upstream.GoogleBaseURL + "/v1beta/models"
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
