@@ -39,9 +39,9 @@ Mac 和 Windows 独立发版。Mac 用 `macos-v` 标签，Windows 沿用 GitHub 
 
 从旧版首次升级至 v0.7.0 后恢复每次确认。若希望免确认，请重新选择一次，选择对两家都生效。Gemini 始终跟随 WorkBuddy，固定 GPT 不影响它。[常见问题与完整路径](docs/chat.md) · [MCP 排查](docs/images.md)
 
-![Windows 桌面版同时显示 GPT 对话和生图 MCP 状态](docs/desktop.png)
+![Windows 桌面版显示 GPT、Gemini 对话和 OpenAI、Nano Banana 生图工具](docs/desktop.png)
 
-*上图为 Windows v0.6.1 自动化测试窗口，使用模拟客户端完成握手，未执行付费请求。*
+*上图为 Windows v0.7.0 自动化测试窗口，使用模拟客户端完成握手，未执行付费请求。*
 
 ## 在 GPT-6.3 Astra 和 GPT-6.2 Sol 之间切换
 
