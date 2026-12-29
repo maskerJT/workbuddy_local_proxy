@@ -6,15 +6,15 @@
 
 **桌面版每次启动默认开启[本次密钥复用](images.md#本次复用的范围)**。符合条件的聊天密钥会暂存在主进程内存中，供生图使用。只想聊天时可在发送第一条消息前点击「关闭复用」，也可跳过添加生图连接器。原命令行聊天代理不保留生图用的密钥。
 
-1. 在运行 WorkBuddy 的 Windows 电脑上双击桌面快捷方式 **WorkBuddy Local Proxy**。使用 ZIP 时，请完整解压到固定目录，双击 **`WorkBuddy Proxy.exe`**。等窗口显示本机聊天服务已启动。程序会尝试打开 WorkBuddy，如果没有打开，手动启动客户端即可。
-2. 从桌面窗口复制聊天地址和模型名，在 WorkBuddy 的「设置 → 模型」添加自定义模型。已使用 OpenAI Responses API 且关闭自定义协议的用户，只需把原来的 `https://api.openai.com/v1` 改成下表地址。
-3. 保存后新建任务，选中自定义模型，发送“只回复 23 加 19 的结果，不用工具”。检查转发次数是否增加，是否收到 42，以及任务结束时是否仍有报错。真实对话会消耗 OpenAI API 额度。
+1. 在运行 WorkBuddy 的 Windows 电脑上双击桌面快捷方式 **WorkBuddy Local Proxy**。使用 ZIP 时，请完整解压到固定目录，双击 **`WorkBuddy Proxy.exe`**。等窗口显示本机聊天服务已启动。若 WorkBuddy 没有打开，请点右上角「打开 WorkBuddy」。代理会尝试唤起已有窗口并查找桌面和开始菜单快捷方式。如果仍找不到，按提示选择安装目录里的 `WorkBuddy.exe` 或 `WorkBuddy AI.exe`，代理会记住路径。
+2. 复制聊天地址，点「复制 Sol」或「复制 Astra」取得模型 ID，在 WorkBuddy 的「设置 → 模型」添加自定义模型。已使用 OpenAI Responses API 且关闭自定义协议的用户，只需把原来的 `https://api.openai.com/v1` 改成下表地址。
+3. 保存后新建任务，在代理下拉框中保留默认的「跟随 WorkBuddy」，在 WorkBuddy 选中自定义模型，发送“只回复 23 加 19 的结果，不用工具”。检查转发次数是否增加，是否收到 42，以及任务结束时是否仍有报错。真实对话会消耗 OpenAI API 额度。
 
 | WorkBuddy 选项 | 设置 |
 | --- | --- |
 | 提供商 Provider | 自定义 Custom |
 | 地址 Endpoint | `http://127.0.0.1:8765/v1` |
-| 模型名 Model Name | `gpt-6.2-sol`，需要相应的模型权限 |
+| 模型名 Model Name | `gpt-6.2-sol` 或 `gpt-6.3-astra`，需要相应的模型权限 |
 | API Key | 只在 WorkBuddy 的模型设置中填写自己的 OpenAI API Key |
 | OpenAI Responses API | **开启** |
 | 自定义协议 Custom Protocol | **关闭**，由客户端追加路径 |

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -168,6 +169,9 @@ func (s *imageMCP) handle(ctx context.Context, line []byte) map[string]any {
 		if method == "tools/list" {
 			return mcpResult(id, map[string]any{"tools": []any{imageTool()}})
 		}
+		if s.generate == nil {
+			return mcpError(id, -32601, "自检时仅支持工具发现")
+		}
 		args, ok := parseImageCall(params)
 		if !ok {
 			return mcpError(id, -32602, "请使用 openai_generate_image，提供有效的 prompt 和可选的 shape")
@@ -264,28 +268,42 @@ func serveImageMCP(ctx context.Context, input io.Reader, output io.Writer, gener
 // SelfCheck performs an in-memory MCP handshake and tool discovery. There is
 // no generator, network transport, desktop prompt or credential store involved.
 func SelfCheck() bool {
+	return CheckMCP(func(input io.Reader, output io.Writer) error {
+		return serveImageMCP(context.Background(), input, output, nil, nil)
+	}) == nil
+}
+
+// CheckMCP uses the same discovery transcript in memory and over child stdio.
+// The transcript never requests generation, and no response text is displayed.
+func CheckMCP(run func(input io.Reader, output io.Writer) error) error {
 	const input = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"offline","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
 `
 	var buf bytes.Buffer
-	if serveImageMCP(context.Background(), strings.NewReader(input), &buf, nil, nil) != nil {
-		return false
+	if err := run(strings.NewReader(input), &buf); err != nil {
+		return err
 	}
-	var init struct {
-		ID     int
-		Result struct {
+	type reply struct {
+		JSONRPC string
+		ID      int
+		Error   json.RawMessage
+		Result  struct {
 			ProtocolVersion string
-			ServerInfo      struct{ Version string }
+			ServerInfo      struct{ Name, Version string }
+			Tools           []struct{ Name string }
 		}
 	}
-	var list struct {
-		ID     int
-		Result struct{ Tools []struct{ Name string } }
-	}
+	var hello, list reply
 	decoder := json.NewDecoder(&buf)
-	return decoder.Decode(&init) == nil && init.ID == 1 &&
-		init.Result.ProtocolVersion == "2025-11-25" && init.Result.ServerInfo.Version == buildinfo.Version &&
-		decoder.Decode(&list) == nil && list.ID == 2 && len(list.Result.Tools) == 1 &&
-		list.Result.Tools[0].Name == imageToolName && decoder.Decode(new(any)) == io.EOF
+	if decoder.Decode(&hello) != nil || hello.JSONRPC != "2.0" || hello.ID != 1 || hello.Error != nil ||
+		hello.Result.ProtocolVersion != "2025-11-25" || hello.Result.ServerInfo.Name != "workbuddy-local-proxy" ||
+		hello.Result.ServerInfo.Version != buildinfo.Version {
+		return errors.New("MCP 握手失败，请检查代理版本。")
+	}
+	if decoder.Decode(&list) != nil || list.JSONRPC != "2.0" || list.ID != 2 || list.Error != nil ||
+		len(list.Result.Tools) != 1 || list.Result.Tools[0].Name != imageToolName || decoder.Decode(new(any)) != io.EOF {
+		return errors.New("MCP 工具列表异常，请检查代理版本。")
+	}
+	return nil
 }

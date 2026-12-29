@@ -28,6 +28,9 @@ using System;
 using System.Runtime.InteropServices;
 public static class DesktopTest {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string name,string title);
+  [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] public static extern IntPtr ReadCaption(IntPtr hwnd,uint msg,IntPtr n,System.Text.StringBuilder text);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd,int cmd);
   [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd,uint cmd);
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd,int id);
   [DllImport("user32.dll")] public static extern uint IsDlgButtonChecked(IntPtr hwnd,int id);
@@ -116,17 +119,16 @@ function Select-TestModel($hwnd, [int]$index) {
   if ([DesktopTest]::SendMessage($picker,0x14e,$index,0).ToInt32() -ne $index -or
       ![DesktopTest]::PostMessage($hwnd,0x111,(0x10000 + 113),$picker)) { throw 'Model selection failed' }
 }
-function Assert-TestModel($hwnd, [int]$index, [int]$pinned) {
+function Assert-TestModel($hwnd, [int]$index) {
   $picker = [DesktopTest]::GetDlgItem($hwnd,113)
   Assert-TestWindow $picker
   Assert-TestWindow ([DesktopTest]::GetDlgItem($hwnd,114))
   $limit = (Get-Date).AddSeconds(5)
   do {
     Start-Sleep -Milliseconds 100
-    if ((Get-Date) -gt $limit) { throw "Expected model index $index with pin $pinned" }
+    if ((Get-Date) -gt $limit) { throw "Expected model index $index" }
   } until ([DesktopTest]::FindWindow('#32770','WorkBuddy Proxy') -eq [IntPtr]::Zero -and
-           [DesktopTest]::SendMessage($picker,0x147,0,0).ToInt32() -eq $index -and
-           [DesktopTest]::IsDlgButtonChecked($hwnd,114) -eq $pinned)
+           [DesktopTest]::SendMessage($picker,0x147,0,0).ToInt32() -eq $index)
 }
 function Assert-ConfirmationMode($hwnd, [int]$expected) {
   $limit = (Get-Date).AddSeconds(5)
@@ -140,6 +142,36 @@ function Assert-ConfirmationMode($hwnd, [int]$expected) {
   $saved = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\WorkBuddyLocalProxy','SkipImageConfirmation',$null)
   if (($expected -eq 112 -and $saved -ne 1) -or ($expected -ne 112 -and $null -ne $saved)) {
     throw 'Unexpected saved image consent preference'
+  }
+}
+function Test-ClientRestore($hwnd) {
+  # Start a visible, uniquely titled stand-in and minimize it. The button
+  # should restore this process rather than launch another copy.
+  $si = [Diagnostics.ProcessStartInfo]::new($client)
+  $si.UseShellExecute = $false
+  $si.Environment['USERPROFILE'] = $profileDir
+  $si.ArgumentList.Add('window')
+  $fixture = [Diagnostics.Process]::Start($si)
+  try {
+    $deadline = (Get-Date).AddSeconds(8)
+    do {
+      Start-Sleep -Milliseconds 100
+      $fixture.Refresh()
+      $handle = $fixture.MainWindowHandle
+      if ($fixture.HasExited -or (Get-Date) -gt $deadline) { throw 'Client window missing' }
+    } until ($handle -ne [IntPtr]::Zero)
+    [void][DesktopTest]::ShowWindowAsync($handle,6)
+    while (![DesktopTest]::IsIconic($handle)) {
+      if ((Get-Date) -gt $deadline) { throw 'Could not minimize test window' }
+      Start-Sleep -Milliseconds 100
+    }
+    Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,101)) 245
+    while ([DesktopTest]::IsIconic($handle)) {
+      if ((Get-Date) -gt $deadline) { throw 'Client was not restored' }
+      Start-Sleep -Milliseconds 100
+    }
+  } finally {
+    if (!$fixture.HasExited) { $fixture.Kill(); [void]$fixture.WaitForExit(3000) }
   }
 }
 $gui = Start-TestApp $false
@@ -157,6 +189,16 @@ try {
   Assert-ConfirmationMode $hwnd 110
   $second = Start-TestApp $false
   if (!$second.WaitForExit(5000) -or $second.ExitCode -ne 0) { throw 'Duplicate launch did not focus existing window' }
+  Test-ClientRestore $hwnd
+  $probe = [DesktopTest]::GetDlgItem($hwnd,104)
+  Send-TestMessage $probe 245
+  $caption = [Text.StringBuilder]::new(64)
+  $limit = (Get-Date).AddSeconds(12)
+  do {
+    Start-Sleep -Milliseconds 100
+    [void][DesktopTest]::ReadCaption($probe,13,$caption.Capacity,$caption) # WM_GETTEXT
+    if ((Get-Date) -gt $limit) { throw "MCP probe failed. Button $caption" }
+  } until ($caption.ToString() -eq '再次检测')
   $proc = Start-TestApp $true
   try {
     $proc.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}')
@@ -171,14 +213,16 @@ try {
       throw "Unexpected pre-chat error. $($result.result.content[0].text)"
     }
     Start-Sleep -Milliseconds 1600
-    # Choosing and copying Astra must leave WorkBuddy in control of routing.
-    Assert-TestModel $hwnd 0 0
-    Select-TestModel $hwnd 1
-    Assert-TestModel $hwnd 1 0
+    # Independent copy buttons must leave the first item (follow) selected.
+    Assert-TestModel $hwnd 0
     Capture-Window $hwnd
     Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,103)) 245
     Start-Sleep -Milliseconds 500
+    if ((Get-Clipboard -Raw) -cne 'gpt-6.2-sol') { throw 'Copy Sol model failed' }
+    Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,114)) 245
+    Start-Sleep -Milliseconds 500
     if ((Get-Clipboard -Raw) -cne 'gpt-6.3-astra') { throw 'Copy Astra model failed' }
+    Assert-TestModel $hwnd 0
     # Exercise the native clipboard and ensure the toggle revokes reuse.
     $copy = [DesktopTest]::GetDlgItem($hwnd,102)
     $toggle = [DesktopTest]::GetDlgItem($hwnd,106)
@@ -195,24 +239,23 @@ try {
   if ($initial -cne (Get-FileHash -LiteralPath $mcpFile).Hash) { throw 'Existing settings changed' }
   # Decline and accept a temporary pin. Declining a change must restore
   # Astra. Unpin, then leave a pin active to verify restart clears it.
-  $pin = [DesktopTest]::GetDlgItem($hwnd,114)
-  Send-TestMessage $pin 245
+  Select-TestModel $hwnd 2
   Complete-TestDialog $hwnd 7
-  Assert-TestModel $hwnd 1 0
-  Send-TestMessage $pin 245
+  Assert-TestModel $hwnd 0
+  Select-TestModel $hwnd 2
   Complete-TestDialog $hwnd 6
-  Assert-TestModel $hwnd 1 1
-  Select-TestModel $hwnd 0
+  Assert-TestModel $hwnd 2
+  Select-TestModel $hwnd 1
   Complete-TestDialog $hwnd 7
-  Assert-TestModel $hwnd 1 1
+  Assert-TestModel $hwnd 2
+  Select-TestModel $hwnd 1
+  Complete-TestDialog $hwnd 6
+  Assert-TestModel $hwnd 1
   Select-TestModel $hwnd 0
+  Assert-TestModel $hwnd 0
+  Select-TestModel $hwnd 1
   Complete-TestDialog $hwnd 6
-  Assert-TestModel $hwnd 0 1
-  Send-TestMessage $pin 245
-  Assert-TestModel $hwnd 0 0
-  Send-TestMessage $pin 245
-  Complete-TestDialog $hwnd 6
-  Assert-TestModel $hwnd 0 1
+  Assert-TestModel $hwnd 1
   # No connected MCP or credentials. Reject persistent opt-in, then allow one run.
   Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,112)) 245
   Complete-TestDialog $hwnd 7
@@ -228,7 +271,7 @@ foreach ($expected in 110,112) {
   $gui = Start-TestApp $false
   try {
     $hwnd = Wait-TestWindow
-    Assert-TestModel $hwnd 0 0
+    Assert-TestModel $hwnd 0
     Assert-ConfirmationMode $hwnd $expected
     $next = $expected -eq 110 ? 112 : 110
     Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,$next)) 245

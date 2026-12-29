@@ -5,6 +5,7 @@ import (
 	"unsafe"
 
 	"workbuddy_local_proxy/internal/buildinfo"
+	"workbuddy_local_proxy/internal/connector"
 )
 
 // Coordinates below are logical pixels at 96 DPI. Render one frame offscreen;
@@ -85,17 +86,18 @@ func (a *desktop) paint(hwnd uintptr) {
 	c.text(65, 210, 58, 34, 0, muted, "模型")
 	imageState, mode := a.imageInfo()
 	c.box(25, 280, 596, 207, 16, white)
-	c.text(52, 297, 392, 28, 2, ink, "生图 MCP")
-	c.pill(297, imageState, a.connected)
+	c.text(52, 297, 110, 28, 2, ink, "生图 MCP")
+	subtitle, color := a.profile.RelativePath(), uintptr(muted)
+	switch a.probeNote {
+	case probePassed:
+		subtitle, color = a.probeNote, teal
+	case probeFailed:
+		subtitle, color = a.probeNote, 0x9b3718
+	}
+	c.text(174, 297, 300, 28, 0, color, subtitle)
+	c.pill(297, imageState, a.connected || a.config == connector.Ready)
 	c.text(52, 329, 540, 24, 0, muted, mode)
-	tip := "在「自定义连接器」里信任并启用 openai-images。"
-	if path := a.profile.RelativePath(); path != "" {
-		tip = "配置文件   " + path + "    ·    请信任并启用 openai-images"
-	}
-	if a.connected {
-		tip = "已完成本机握手。请在对话中指定 openai_generate_image。"
-	}
-	c.text(52, 352, 540, 24, 0, teal, tip)
+	c.text(52, 352, 540, 24, 0, teal, a.imageHint())
 	c.text(52, 384, 104, 34, 0, ink, "生图确认")
 	c.text(27, 505, 455, 40, 0, muted, a.notice)
 	gdi("BitBlt", dc, 0, 0, w, h, c.dc, 0, 0, 0xcc0020)

@@ -31,7 +31,7 @@ const (
 const (
 	launchID = 101 + iota
 	addressID
-	modelID
+	copySolID
 	connectID
 	configID
 	shareID
@@ -42,10 +42,15 @@ const (
 	onceID
 	alwaysID
 	modelPickerID
-	fixModelID
+	copyAstraID
 )
 
-var desktopModels = [...]string{chat.SolModel, chat.AstraModel}
+const (
+	probePassed = "本机自检通过"
+	probeFailed = "本机自检失败"
+)
+
+var desktopModels = [...]string{"跟随 WorkBuddy", chat.SolModel, chat.AstraModel}
 
 // The GUI and the chat server share typed state in this process. No browser,
 // webview, password form or endpoint for reading a key is needed.
@@ -62,6 +67,10 @@ type desktop struct {
 	modelIndex                   int
 	profile                      connector.Profile
 	config                       connector.State
+	handshakes                   images.Handshakes
+	seen                         bool
+	probe                        chan error
+	probeNote                    string
 	connected, checking, running bool
 	notice                       string
 	checks                       chan string
@@ -134,7 +143,10 @@ func runDesktop() {
 	a.config = a.inspect(a.profile)
 	a.mode = a.session.Mode()
 	a.status = a.proxy.Snapshot()
+	a.handshakes = images.WatchHandshakes(0)
+	defer a.handshakes.Close()
 	a.connected = images.Connected(0)
+	a.seen = a.connected
 	a.notice = "本机直连 · 支持系统 TUN。最小化可继续运行，关闭窗口退出。"
 	if restarted {
 		a.previousDigest = os.Args[3]
@@ -170,9 +182,12 @@ func (a *desktop) inspect(profile connector.Profile) connector.State {
 	return state
 }
 
-func (a *desktop) connect(choose bool) {
+func (a *desktop) connect(manual bool) {
+	if a.probe != nil {
+		return
+	}
 	profile := connector.Detect(a.home)
-	if choose || profile == connector.Both || profile == connector.Unknown {
+	if profile == connector.Both || profile == connector.Unknown {
 		// Never guess based on a stale v0.4.0 registration, or write to both.
 		switch question(a.hwnd, "请选择 WorkBuddy 的 MCP 配置目录。请以客户端「添加 MCP 服务器」里的文件路径为准。\n\n是     WorkBuddy AI     "+connector.AI.RelativePath()+"\n否     WorkBuddy          "+connector.Standard.RelativePath()+"\n取消  暂不配置", 0x223) {
 		case 6:
@@ -184,6 +199,7 @@ func (a *desktop) connect(choose bool) {
 			return
 		}
 	}
+	a.probeNote = ""
 	a.profile = profile
 	a.config = a.inspect(profile)
 	target := profile.RelativePath()
@@ -199,48 +215,46 @@ func (a *desktop) connect(choose bool) {
 			return
 		}
 	case connector.Ready:
-		a.notice = "已检查 " + target + "，请在自定义连接器中信任并启用。"
+		if manual {
+			a.notice = "正在本机检查 MCP 握手和工具列表，不发送密钥。"
+			a.probe = make(chan error, 1)
+			go func(result chan<- error) { result <- checkImageMCP(a.ctx) }(a.probe)
+		} else {
+			a.notice = "已核对 " + target + "，可点「检测 MCP」自检。"
+		}
 		return
 	}
 	a.notice = "已保留 " + target + "。请核对同名连接器及文件权限。"
 }
 
-func (a *desktop) launch() {
-	if !openWorkBuddy(a.profile == connector.AI) {
-		a.notice = "未找到 WorkBuddy。请自行打开客户端，选择自定义 GPT 模型。"
+func (a *desktop) launch(manual bool) {
+	if msg := launchWorkBuddy(a.profile == connector.AI, a.hwnd, manual); msg != "" {
+		a.notice = msg
 	}
 }
 
-// Selection is for copying until the user explicitly opts into routing.
-// The combo and checkbox always reflect the last confirmed choice.
-func (a *desktop) chooseModel(id int) {
+// Selecting the first item immediately restores the client's routing. All
+// other choices require explicit confirmation, including a change of pin.
+func (a *desktop) chooseModel() {
 	index := int(user("SendMessageW", a.modelPicker, 0x147, 0, 0)) // CB_GETCURSEL
-	if index < 0 || index >= len(desktopModels) {
+	if index < 0 || index >= len(desktopModels) || index == a.modelIndex {
+		return
+	}
+	if index == 0 {
+		a.proxy.SetModelOverride("")
+		a.modelIndex = 0
+		a.notice = "已恢复跟随 WorkBuddy 的模型选择。"
 		return
 	}
 	model := desktopModels[index]
-	fixed := a.proxy.ModelOverride() != ""
-	switch {
-	case id == fixModelID && fixed:
-		a.proxy.SetModelOverride("")
-		user("SendMessageW", a.buttons[fixModelID], 0xf1, 0, 0) // BM_SETCHECK
-		a.notice = "已恢复跟随 WorkBuddy 的模型选择。"
-	case id == modelPickerID && index == a.modelIndex:
+	msg := "本次运行固定使用 " + model + " 吗？\n\n发往 " + chat.SolModel + " 和 " + chat.AstraModel + " 的后续对话请求都将使用所选模型，API 费用可能变化。其他模型和生图不受影响。\n\n选择「跟随 WorkBuddy」或重启代理即可恢复。"
+	if question(a.hwnd, msg, 0x134) != 6 || !a.proxy.SetModelOverride(model) {
+		user("SendMessageW", a.modelPicker, 0x14e, uintptr(a.modelIndex), 0) // CB_SETCURSEL
+		a.notice = "已保留原来的模型设置。"
 		return
-	case id == modelPickerID && !fixed:
-		a.modelIndex = index
-		a.notice = "可复制所选模型名。未勾选「固定使用」时跟随 WorkBuddy。"
-	default:
-		msg := "本次运行固定使用 " + model + " 吗？\n\n发往 " + chat.SolModel + " 和 " + chat.AstraModel + " 的后续对话请求都将使用所选模型，API 费用可能变化。其他模型和生图不受影响。\n\n取消勾选或重启代理后恢复跟随 WorkBuddy。"
-		if question(a.hwnd, msg, 0x134) != 6 || !a.proxy.SetModelOverride(model) {
-			user("SendMessageW", a.modelPicker, 0x14e, uintptr(a.modelIndex), 0) // CB_SETCURSEL
-			a.notice = "已保留原来的模型设置。"
-			return
-		}
-		a.modelIndex = index
-		user("SendMessageW", a.buttons[fixModelID], 0xf1, 1, 0)
-		a.notice = "本次固定使用 " + model + "。取消勾选或重启代理即可恢复。"
 	}
+	a.modelIndex = index
+	a.notice = "本次固定使用 " + model + "。选「跟随 WorkBuddy」即可恢复。"
 }
 
 func (a *desktop) clicked(id int) {
@@ -250,15 +264,17 @@ func (a *desktop) clicked(id int) {
 	case updateID:
 		a.checkUpdate()
 	case launchID:
-		a.notice = "请在 WorkBuddy 里选择自定义 GPT 模型，开启 Responses API。"
-		a.launch()
+		a.launch(true)
 	case addressID:
 		a.copy(endpoint, "已复制聊天地址。请在 WorkBuddy 的自定义模型中开启 Responses API。")
-	case modelID:
-		model := desktopModels[a.modelIndex]
+	case copySolID, copyAstraID:
+		model := chat.SolModel
+		if id == copyAstraID {
+			model = chat.AstraModel
+		}
 		a.copy(model, "已复制 "+model+"。API Key 只需在 WorkBuddy 中填写。")
-	case modelPickerID, fixModelID:
-		a.chooseModel(id)
+	case modelPickerID:
+		a.chooseModel()
 	case configID:
 		config, err := images.Config(0)
 		if err != nil {
@@ -276,7 +292,7 @@ func (a *desktop) clicked(id int) {
 			a.notice = "已清除本次复用的密钥。独立模式仅使用原先保存的生图凭据。"
 		}
 	case connectID:
-		a.connect(a.config != connector.Missing || a.connected)
+		a.connect(true)
 	case folderID:
 		if !openFolder(a.home) {
 			a.notice = "尚无图片。首张图片会保存到用户目录的 WorkBuddy Images。"
@@ -320,6 +336,23 @@ func (a *desktop) refresh(force bool) {
 	default:
 	}
 	select {
+	case err := <-a.probe:
+		a.probe = nil
+		a.config = a.inspect(a.profile)
+		switch {
+		case a.config != connector.Ready:
+			a.notice = "配置已变动，请核对 openai-images 的程序路径。"
+		case err != nil:
+			a.probeNote = probeFailed
+			a.notice = err.Error()
+		default:
+			a.probeNote = probePassed
+			a.notice = "已发现 openai_generate_image。未验证授权或额度。"
+		}
+		force = true
+	default:
+	}
+	select {
 	case <-a.stopped:
 		if a.running {
 			a.running = false
@@ -329,6 +362,10 @@ func (a *desktop) refresh(force bool) {
 	default:
 	}
 	status, mode, connected := a.proxy.Snapshot(), a.session.Mode(), images.Connected(0)
+	if !a.seen && (connected || a.handshakes.Seen()) {
+		a.seen = true
+		force = true
+	}
 	if !force && a.status == status && a.mode == mode && a.connected == connected {
 		return
 	}
@@ -339,9 +376,16 @@ func (a *desktop) refresh(force bool) {
 	}
 	a.label(shareID, action)
 	a.syncConfirmation()
-	if a.config == connector.Missing && !connected {
+	switch {
+	case a.probe != nil:
+		a.label(connectID, "检测中…")
+	case a.probeNote == probePassed:
+		a.label(connectID, "再次检测")
+	case a.config == connector.Ready:
+		a.label(connectID, "检测 MCP")
+	case a.config == connector.Missing && !connected:
 		a.label(connectID, "接入生图")
-	} else {
+	default:
 		a.label(connectID, "检查配置")
 	}
 	a.repaint()
@@ -374,17 +418,18 @@ func (a *desktop) chatInfo() (string, string) {
 }
 
 func (a *desktop) imageInfo() (string, string) {
-	state := "等待连接"
-	if a.config == connector.Missing {
-		state = "待接入"
-	}
-	if a.config == connector.Unavailable || a.config == connector.Conflict {
-		state = "请核对配置"
-	}
-	if a.connected {
+	state := "已配置"
+	switch {
+	case a.connected:
 		state = "已连接"
+	case a.config == connector.Unavailable || a.config == connector.Conflict:
+		state = "请核对配置"
+	case a.config == connector.Missing:
+		state = "待接入"
+	case a.seen:
+		state = "已握手"
 	}
-	msg := "密钥复用已开启。先用自定义模型聊一句，密钥仅在内存中保留到退出。"
+	msg := "密钥待复用 · 请先用自定义 GPT 聊一句，测试连接不会启用复用。"
 	switch a.mode {
 	case images.Shared:
 		msg = "正在复用本次聊天密钥。生图将使用 OpenAI API 额度。"
@@ -394,4 +439,21 @@ func (a *desktop) imageInfo() (string, string) {
 		msg = "检测到不同的聊天密钥，已暂停复用。请核对账号后重新开启。"
 	}
 	return state, msg
+}
+
+func (a *desktop) imageHint() string {
+	switch {
+	case a.config == connector.Conflict:
+		return "请核对 openai-images 的程序路径、启动参数和启用状态。"
+	case a.config == connector.Unavailable:
+		return "无法读取 MCP 配置，请检查文件格式和访问权限。"
+	case a.connected:
+		return "当前会话已连接。请在对话中指定 openai_generate_image。"
+	case a.config == connector.Missing:
+		return "请点「接入生图」，在 WorkBuddy 中信任并启用 openai-images。"
+	case a.seen:
+		return "本次已完成握手，当前空闲。用 openai_generate_image 按需连接。"
+	default:
+		return "在 WorkBuddy 确认 openai-images 已启用 1/1，空闲时无需常连。"
+	}
 }

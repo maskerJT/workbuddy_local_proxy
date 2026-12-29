@@ -14,7 +14,7 @@ Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更�
 
 ## 进程和密钥边界
 
-`WorkBuddy Proxy.exe` 无参数启动时打开桌面窗口，监听 `127.0.0.1:8765` 和本机命名管道。WorkBuddy 另行以 `-image-mcp` 启动 stdio 子进程。子进程仅向标准输出写 JSON-RPC 消息，收到 `initialize` 和有效的 `notifications/initialized` 后持有 Windows 命名事件，直到会话退出。事件按安装目录及代理端口隔离，只表示握手状态，不参与授权。
+`WorkBuddy Proxy.exe` 无参数启动时打开桌面窗口，监听 `127.0.0.1:8765` 和本机命名管道。WorkBuddy 另行以 `-image-mcp` 启动 stdio 子进程。子进程仅向标准输出写 JSON-RPC 消息，收到 `initialize` 和有效的 `notifications/initialized` 后持有 Windows 命名事件，直到会话退出。事件按安装目录及代理端口隔离，只表示握手状态，不参与授权。Windows 桌面版会区分已结束的短会话与仍在运行的会话。「检测 MCP」以当前 EXE 执行离线握手和 `tools/list`，不运行配置文件中的命令，不触发真实会话信号。
 
 - 桌面版每次启动默认开启本次复用。仅普通 `POST /v1/responses` 在同一次启用期间收到上游 HTTP 200 的 JSON 或 SSE 响应头后，才暂存符合条件的密钥。跳过连接测试、错误响应及带有 `OpenAI-Organization` 或 `OpenAI-Project` 的请求。关闭复用、退出或遇到不同的有效密钥会清空会话密钥，换密钥时暂停复用。命令行聊天入口不启用此功能。
 - 默认连接器经命名管道传递提示词和画幅，由桌面主进程确认并提交生图请求。管道不传密钥，聊天 HTTP 端口不提供生图路由。桌面连接器需要主程序运行。旧命令行连接器在桌面应用未运行时可独立工作，显式指定 `--proxy-port` 时始终使用独立凭据。
@@ -22,7 +22,7 @@ Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更�
 
 ## 模型选择
 
-桌面版默认跟随 WorkBuddy。原生窗口中的下拉框选择复制内容，用户确认「固定使用」后才调用 `SetModelOverride`。该设置仅保存在本进程，HTTP 接口不提供写入操作。普通请求按开始处理时的选择转发。旧式测试连接仍验证所填写的模型，Sol 和 Astra 使用低推理强度。
+桌面版默认跟随 WorkBuddy。Windows v0.6.1 在下拉框选择模型并确认后固定，选回「跟随 WorkBuddy」立即解除。两个复制按钮只复制模型 ID。Mac v0.6.0 仍需勾选「固定使用」并确认。该设置仅保存在本进程，HTTP 接口不提供写入操作。普通请求按开始处理时的选择转发。旧式测试连接仍验证所填写的模型，Sol 和 Astra 使用低推理强度。
 
 固定模式在 96 MiB 的单请求限制内读取 Responses 和 compact 请求体，只替换顶层 `model` 值为 `gpt-6.2-sol` 或 `gpt-6.3-astra` 的请求。其他模型、工具定义、历史对话和嵌套字段保留。遇到重复模型字段或无效 JSON 时在本机拒绝。测试位于 `internal/chat/model_test.go`。
 

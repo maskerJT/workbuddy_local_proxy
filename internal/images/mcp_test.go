@@ -249,3 +249,32 @@ func TestImageMCPReadyLifetime(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckMCPRejectsBadReplies(t *testing.T) {
+	for _, tc := range []struct{ from, to string }{
+		{"workbuddy-local-proxy", "other"},
+		{"openai_generate_image", "other"},
+		{`"id":2`, `"id":3`},
+		{`"id":2`, `"error":{},"id":2`},
+		{`"id":1`, `"id":1,"error":"private"`},
+	} {
+		err := CheckMCP(func(input io.Reader, output io.Writer) error {
+			var replies strings.Builder
+			if err := serveImageMCP(t.Context(), input, &replies, nil, nil); err != nil {
+				return err
+			}
+			_, err := io.WriteString(output, strings.Replace(replies.String(), tc.from, tc.to, 1))
+			return err
+		})
+		if err == nil || strings.Contains(err.Error(), "private") {
+			t.Fatalf("invalid reply accepted or leaked for %q", tc.from)
+		}
+	}
+}
+
+func TestProbeCannotGenerate(t *testing.T) {
+	c := newImageClient(t, nil)
+	c.initialize(t)
+	c.send(t, mcpCall)
+	c.expect(t, `"code":-32601`)
+}

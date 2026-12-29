@@ -1,9 +1,16 @@
 package main
 
 import (
+	"crypto/rand"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 func TestWorkBuddyPath(t *testing.T) {
@@ -68,12 +75,85 @@ func TestWorkBuddyLaunchOrder(t *testing.T) {
 			`C:\User\` + second + ".exe",
 		}
 		var got []string
-		ok := tryWorkBuddy(preferAI, registered, env, func(path string) bool {
-			got = append(got, path)
-			return path == want[len(want)-1]
-		})
+		search := workBuddySearch{
+			registered: registered,
+			getenv:     env,
+			shortcuts:  func(string) []string { return nil },
+			start: func(path string) bool {
+				got = append(got, path)
+				return path == want[len(want)-1]
+			},
+		}
+		ok := search.launch(first) || search.launch(second)
 		if !ok || !slices.Equal(got, want) {
 			t.Fatalf("preferAI=%t: %q", preferAI, got)
 		}
+	}
+}
+
+func TestWorkBuddySavedAndShortcutTargets(t *testing.T) {
+	const target = `D:\Program Files\WorkBuddy\WorkBuddy.exe`
+	var attempts []string
+	search := workBuddySearch{
+		saved:      `C:\old\WorkBuddy.exe`,
+		registered: func(syscall.Handle, string) string { return "" },
+		getenv:     func(string) string { return "" },
+		shortcuts: func(string) []string {
+			return []string{`C:\cmd.exe`, target + " --flag", `\\host\WorkBuddy.exe`, `E:\WorkBuddy AI.exe`, target}
+		},
+		start: func(path string) bool {
+			attempts = append(attempts, path)
+			return path == target
+		},
+	}
+	if !search.launch("WorkBuddy") || !slices.Equal(attempts, []string{search.saved, target}) {
+		t.Fatalf("unexpected launch attempts %q", attempts)
+	}
+	key := `Software\WorkBuddyLocalProxy-Test-` + rand.Text()
+	if !rememberWorkBuddy(key, target) {
+		t.Fatal("cannot save selection")
+	}
+	defer registry.DeleteKey(registry.CURRENT_USER, key)
+	search.saved = savedWorkBuddy(key)
+	attempts = nil
+	search.shortcuts = func(string) []string { t.Fatal("saved path ignored"); return nil }
+	if search.saved != target || !search.launch("WorkBuddy") || !slices.Equal(attempts, []string{target}) {
+		t.Fatal("user-selected client was not reused")
+	}
+}
+
+func TestWorkBuddyShellLink(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "本地 应用")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target, shortcut := filepath.Join(dir, "WorkBuddy.exe"), filepath.Join(dir, "WorkBuddy.lnk")
+	if err := os.WriteFile(target, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Create a real link with arguments. Never execute either file.
+	withShellLink(func(link, file *shellInterface) {
+		for _, call := range []struct {
+			index int
+			value string
+		}{{20, target}, {11, "--ignore"}} { // SetPath, SetArguments
+			hr, _, _ := syscall.SyscallN(link.vtable[call.index], uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(wide(call.value))))
+			if hr != 0 {
+				t.Fatalf("set link field: %#x", hr)
+			}
+		}
+		hr, _, _ := syscall.SyscallN(file.vtable[6], uintptr(unsafe.Pointer(file)), uintptr(unsafe.Pointer(wide(shortcut))), 1) // Save
+		if hr != 0 {
+			t.Fatalf("save shortcut: %#x", hr)
+		}
+	})
+	if got := shortcutTarget(shortcut); !strings.EqualFold(got, target) {
+		t.Fatalf("shortcut target %q, want %q", got, target)
+	}
+}
+
+func TestWorkBuddyDialogABI(t *testing.T) {
+	if unsafe.Sizeof(uintptr(0)) == 8 && unsafe.Sizeof(openFileName{}) != 152 {
+		t.Fatal("unexpected OPENFILENAMEW size")
 	}
 }

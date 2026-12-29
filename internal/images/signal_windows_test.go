@@ -27,3 +27,25 @@ func TestOfflineCheckHasNoSignal(t *testing.T) {
 		t.Fatal("the offline self-check must not leave a live session")
 	}
 }
+
+func TestShortHandshakeBetweenDesktopPolls(t *testing.T) {
+	const port = 65539
+	w := WatchHandshakes(port)
+	other := WatchHandshakes(port + 1)
+	defer other.Close()
+	if w.Seen() || Connected(port) {
+		t.Fatal("watching cannot create a session")
+	}
+	stop := signalConnected(port)
+	if stop == nil {
+		t.Fatal("signal failed")
+	}
+	stop() // the stdio process is already gone at the first UI poll
+	seen := w.Seen() && w.Seen()
+	w.Close()
+	reopened := WatchHandshakes(port)
+	defer reopened.Close()
+	if !seen || other.Seen() || Connected(port) || reopened.Seen() {
+		t.Fatal("a completed handshake must last only for this app run and port")
+	}
+}

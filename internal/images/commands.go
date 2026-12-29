@@ -22,11 +22,18 @@ func validatePort(port int) error {
 	return nil
 }
 
+// ProbeEnv selects a discovery-only child for the Windows desktop self-check.
+// It cannot generate images or publish a live client connection.
+const ProbeEnv = "WORKBUDDY_LOCAL_PROXY_MCP_PROBE"
+
 // Serve runs the stdio tool server. It never starts the HTTP listener,
 // prompts for a key or reads the chat client's model configuration.
 func Serve(port int, desktop bool) error {
 	if err := validatePort(port); err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" && os.Getenv(ProbeEnv) == "1" {
+		return serveImageMCP(context.Background(), os.Stdin, os.Stdout, nil, nil)
 	}
 	tr := upstream.Transport(port)
 	defer tr.CloseIdleConnections()

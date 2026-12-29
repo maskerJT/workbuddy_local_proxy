@@ -143,7 +143,7 @@ func (w *window) label(id int, s string) {
 }
 
 func (w *window) createModelPicker() bool {
-	// CBS_DROPDOWNLIST, with room for both choices when expanded.
+	// CBS_DROPDOWNLIST, with room for all three choices when expanded.
 	class := wide("COMBOBOX")
 	w.modelPicker = user("CreateWindowExW", 0, uintptr(unsafe.Pointer(class)), 0, 0x50010003,
 		w.px(124), w.px(214), w.px(212), w.px(116), w.hwnd, modelPickerID, w.instance, 0)
@@ -151,7 +151,7 @@ func (w *window) createModelPicker() bool {
 	if w.modelPicker == 0 {
 		return false
 	}
-	user("SendMessageW", w.modelPicker, 0x30, w.fonts[1], 1) // WM_SETFONT
+	user("SendMessageW", w.modelPicker, 0x30, w.fonts[0], 1) // WM_SETFONT
 	for i, model := range desktopModels {
 		name := wide(model)
 		index := user("SendMessageW", w.modelPicker, 0x143, 0, uintptr(unsafe.Pointer(name))) // CB_ADDSTRING
@@ -226,8 +226,8 @@ func (a *desktop) runWindow() bool {
 		{updateID, 317, 26, 122, "检查更新"},
 		{launchID, 452, 26, 168, "打开 WorkBuddy"},
 		{addressID, 491, 163, 102, "复制地址"},
-		{fixModelID, 364, 210, 113, "固定使用"},
-		{modelID, 491, 210, 102, "复制模型"},
+		{copySolID, 364, 210, 102, "复制 Sol"},
+		{copyAstraID, 480, 210, 113, "复制 Astra"},
 		{askID, 164, 384, 125, "每次确认"},
 		{onceID, 310, 384, 131, "本次免确认"},
 		{alwaysID, 464, 384, 133, "始终免确认"},
@@ -238,12 +238,11 @@ func (a *desktop) runWindow() bool {
 		{testID, 499, 508, 121, "检测网络"},
 	} {
 		style := uintptr(0x50010000)
-		if b.id == fixModelID {
+		if b.id == copySolID {
 			if !a.createModelPicker() {
 				user("DestroyWindow", a.hwnd)
 				return false
 			}
-			style |= 2 // BS_CHECKBOX, checked only after consent
 		}
 		if b.id >= askID && b.id <= alwaysID {
 			style |= 4
@@ -290,7 +289,7 @@ func (a *desktop) dispatch(hwnd, msg, wp, lp uintptr) uintptr {
 		if a.config == connector.Missing && !a.connected {
 			a.connect(false)
 		}
-		a.launch()
+		a.launch(false)
 		a.refresh(true)
 	case 0x0111: // WM_COMMAND
 		id := int(wp & 0xffff)
@@ -306,7 +305,7 @@ func (a *desktop) dispatch(hwnd, msg, wp, lp uintptr) uintptr {
 	case 0x0113:
 		a.refresh(false)
 	case 0x135, 0x138: // WM_CTLCOLORBTN / WM_CTLCOLORSTATIC
-		if lp != 0 && (lp == a.buttons[fixModelID] || lp == a.buttons[askID] || lp == a.buttons[onceID] || lp == a.buttons[alwaysID]) {
+		if lp != 0 && (lp == a.buttons[askID] || lp == a.buttons[onceID] || lp == a.buttons[alwaysID]) {
 			gdi("SetBkColor", wp, colorRef(white))
 			return gdi("GetStockObject", 0)
 		}
