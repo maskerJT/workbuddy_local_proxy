@@ -45,7 +45,12 @@ Mac 和 Windows 独立发版。Mac 用 `macos-v` 标签，Windows 沿用 GitHub 
 
 启动后先用自定义模型成功对话一次，再点击「复制生图指令」，粘贴到聊天框并补充描述。生图使用 OpenAI API 额度，默认每次确认，图片保存到 `~/WorkBuddy Images`。关闭复用会清除内存中的密钥，Mac 版此时暂停生图。「已配置」指配置文件中的命令与本应用匹配，客户端完成握手时显示「已连接」，空闲释放连接后可以回到「已配置」。
 
-![Mac 主窗口在独立测试客户端握手期间的状态，未调用付费接口](docs/desktop-macos.png)
+<details>
+<summary>查看 Mac v0.5.1 的生图 MCP 连接示例（v0.6.0 已加入模型下拉框）</summary>
+
+![Mac 旧版主窗口在独立测试客户端握手期间的状态，未调用付费接口](docs/desktop-macos.png)
+
+</details>
 
 ## 主页上的新选项
 
