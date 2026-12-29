@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -147,8 +146,12 @@ func TestWorkBuddyShellLink(t *testing.T) {
 			t.Fatalf("save shortcut: %#x", hr)
 		}
 	})
-	if got := shortcutTarget(shortcut); !strings.EqualFold(got, target) {
-		t.Fatalf("shortcut target %q, want %q", got, target)
+	// The shell can expand an 8.3 TEMP prefix to its long path on save.
+	got := shortcutTarget(shortcut)
+	actual, gotErr := os.Stat(workBuddyPath(got, "WorkBuddy.exe"))
+	expected, wantErr := os.Stat(target)
+	if gotErr != nil || wantErr != nil || !os.SameFile(actual, expected) {
+		t.Fatalf("shortcut target %q does not identify %q", got, target)
 	}
 }
 
