@@ -14,18 +14,23 @@ import (
 
 const (
 	macEndpoint      = "http://127.0.0.1:8765/v1"
-	macModel         = "gpt-6.2-sol"
 	imageInstruction = "请只调用 openai-images 的 openai_generate_image 工具生成一张图片。不要使用内置 ImageGen，不要自动重试。工具不可用时请直接告诉我。图片描述："
 	macHint          = "本机直连 · 关闭窗口后继续运行，按 ⌘Q 退出。"
 )
 
+// Menu order matches the contiguous WBSelectSol and WBSelectAstra actions.
+var macModels = [...]string{chat.SolModel, chat.AstraModel}
+
 // Only display-ready values cross the Cocoa boundary. No credential, prompt,
 // settings file or HTTP body is part of this status representation.
 type macDashboard struct {
-	Version, Address, Model, Chat, Summary, MCP, Mode, Tip, Notice string
-	ShareAction, ConfigAction, UpdateAction                        string
-	Healthy, Ready, Checking, Updating, PreferAI                   bool
-	Choice                                                         images.Confirmation
+	Version, Address, Chat, Summary, MCP, Mode, Tip, Notice string
+	Models                                                  [len(macModels)]string
+	ModelIndex                                              int
+	ModelFixed                                              bool
+	ShareAction, ConfigAction, UpdateAction                 string
+	Healthy, Ready, Checking, Updating, PreferAI            bool
+	Choice                                                  images.Confirmation
 }
 
 func macProfile(home, exe string) connector.Profile {
@@ -49,7 +54,7 @@ func macProfile(home, exe string) connector.Profile {
 }
 
 func dashboard(st chat.Status, state connector.State, connected bool, mode images.Mode, choice images.Confirmation) macDashboard {
-	d := macDashboard{Version: buildinfo.Version, Address: macEndpoint, Model: macModel, Chat: "代理运行中", Healthy: st.LastIssue == "", Choice: choice, ShareAction: "关闭复用", ConfigAction: "检查配置", UpdateAction: "检查并更新"}
+	d := macDashboard{Version: buildinfo.Version, Address: macEndpoint, Models: macModels, Chat: "代理运行中", Healthy: st.LastIssue == "", Choice: choice, ShareAction: "关闭复用", ConfigAction: "检查配置", UpdateAction: "检查并更新"}
 	last := "等待首条对话"
 	if st.LastStatus != 0 {
 		last = fmt.Sprintf("HTTP %d", st.LastStatus)

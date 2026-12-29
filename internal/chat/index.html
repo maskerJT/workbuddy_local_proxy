@@ -119,11 +119,17 @@ footer { font-size: 13px; gap: 4px 12px }
       <button data-for="url" aria-label="复制地址">复制</button>
     </div>
     <div class="field">
-      <label for="model">模型 Model Name</label>
+      <label for="model">模型 Sol</label>
       <input readonly id="model" spellcheck="false" value="gpt-6.2-sol">
       <button data-for="model" aria-label="复制模型名">复制</button>
     </div>
+    <div class="field">
+      <label for="astra">模型 Astra</label>
+      <input readonly id="astra" spellcheck="false" value="gpt-6.3-astra">
+      <button data-for="astra" aria-label="复制 Astra 模型名">复制</button>
+    </div>
     <ul>
+      <li>在 WorkBuddy 中为 Sol 和 Astra 分别添加自定义模型，对话时选择其中一个。</li>
       <li>聊天用的 OpenAI API Key 仅在 WorkBuddy 中填写。聊天代理会转发密钥，不保存密钥。</li>
       <li>开启 <strong>OpenAI Responses API</strong>，关闭「自定义协议」。</li>
       <li>开启工具调用、图片输入和推理，将推理强度设为 <strong>Medium</strong>。</li>

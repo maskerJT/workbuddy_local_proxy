@@ -41,6 +41,7 @@ func (p *Proxy) authorize(w http.ResponseWriter, r *http.Request) bool {
 // headers outside the allowlist are never forwarded.
 func (p *Proxy) prepareRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) (*http.Request, *connectionProbe) {
 	path := r.URL.Path
+	target := p.ModelOverride()
 	req, err := http.NewRequestWithContext(ctx, r.Method, upstream.BaseURL+path, nil)
 	if err != nil {
 		p.fail(w, "local", 400, "route", "Invalid request.")
@@ -82,5 +83,9 @@ func (p *Proxy) prepareRequest(ctx context.Context, w http.ResponseWriter, r *ht
 	}
 	req.Body = http.MaxBytesReader(w, r.Body, maxRequestSize)
 	req.ContentLength = r.ContentLength
+	// Connection tests above always check the configured ID, even while pinned.
+	if target != "" && !p.pinRequest(w, req, target) {
+		return nil, nil
+	}
 	return req, nil
 }

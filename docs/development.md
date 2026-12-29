@@ -20,6 +20,12 @@ Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更�
 - 默认连接器经命名管道传递提示词和画幅，由桌面主进程确认并提交生图请求。管道不传密钥，聊天 HTTP 端口不提供生图路由。桌面连接器需要主程序运行。旧命令行连接器在桌面应用未运行时可独立工作，显式指定 `--proxy-port` 时始终使用独立凭据。
 - 用户选择独立模式时，可通过 `wbproxy images` 将生图凭据保存到 Windows 凭据管理器。桌面入口按用户选择处理生图确认，独立 CLI 默认仍逐次确认。仅「始终免确认」将 DWORD 值 `1` 写入 `HKCU\Software\WorkBuddyLocalProxy\SkipImageConfirmation`，其他两种模式均清除此值。读取失败时恢复逐次确认。详见[生图说明](images.md)。
 
+## 模型选择
+
+桌面版默认跟随 WorkBuddy。原生窗口中的下拉框选择复制内容，用户确认「固定使用」后才调用 `SetModelOverride`。该设置仅保存在本进程，HTTP 接口不提供写入操作。普通请求按开始处理时的选择转发。旧式测试连接仍验证所填写的模型，Sol 和 Astra 使用低推理强度。
+
+固定模式在 96 MiB 的单请求限制内读取 Responses 和 compact 请求体，只替换顶层 `model` 值为 `gpt-6.2-sol` 或 `gpt-6.3-astra` 的请求。其他模型、工具定义、历史对话和嵌套字段保留。遇到重复模型字段或无效 JSON 时在本机拒绝。测试位于 `internal/chat/model_test.go`。
+
 ## Windows 桌面版更新
 
 1. 仅点击「检查更新」时，通过独立的 HTTPS 请求访问本项目的 GitHub Releases 最新正式版 API。请求不带模型密钥、提示词或用户配置。只接受更高的 `v主版本.次版本.修订号`，按当前程序架构选择对应的单文件 EXE。

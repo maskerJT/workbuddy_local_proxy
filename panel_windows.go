@@ -71,14 +71,18 @@ func (a *desktop) paint(hwnd uintptr) {
 	chatLabel, chatNote := a.chatInfo()
 	c.box(25, 84, 596, 181, 16, white)
 	c.text(52, 101, 380, 28, 2, ink, "GPT 对话")
+	if fixed := a.proxy.ModelOverride(); fixed != "" {
+		c.text(154, 101, 310, 28, 0, teal, "已固定 · "+fixed)
+	} else {
+		c.text(154, 101, 310, 28, 0, muted, "跟随 WorkBuddy")
+	}
 	c.pill(101, chatLabel, a.running && a.status.LastIssue == "")
 	c.text(52, 132, 542, 22, 0, muted, chatNote)
-	for n, line := range []struct{ label, value string }{{"地址", endpoint}, {"模型", model}} {
-		y := 163 + 47*n
-		c.box(52, y, 425, 34, 6, 0xf3f7f8)
-		c.text(65, y, 60, 34, 0, muted, line.label)
-		c.text(127, y, 342, 34, 1, ink, line.value)
-	}
+	c.box(52, 163, 425, 34, 6, 0xf3f7f8)
+	c.text(65, 163, 60, 34, 0, muted, "地址")
+	c.text(127, 163, 342, 34, 1, ink, endpoint)
+	c.box(52, 210, 293, 34, 6, 0xf3f7f8)
+	c.text(65, 210, 58, 34, 0, muted, "模型")
 	imageState, mode := a.imageInfo()
 	c.box(25, 280, 596, 207, 16, white)
 	c.text(52, 297, 392, 28, 2, ink, "生图 MCP")

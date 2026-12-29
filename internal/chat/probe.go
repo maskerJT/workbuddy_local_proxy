@@ -75,7 +75,7 @@ func (test *connectionProbe) prepare(req *http.Request) {
 		"model": test.Model, "input": probePrompt, "stream": false,
 		"store": false, "max_output_tokens": 128,
 	}
-	if test.Model == "gpt-6.2-sol" {
+	if selectable(test.Model) {
 		payload["reasoning"] = map[string]string{"effort": "low"}
 	}
 	body, _ := json.Marshal(payload)

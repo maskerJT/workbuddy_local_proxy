@@ -81,6 +81,7 @@ type macDesktop struct {
 	profile                           connector.Profile
 	config                            connector.State
 	nextScan                          time.Time
+	modelIndex                        int
 	notice, updateAction, afterUpdate string
 	checking, busy                    bool
 	checks                            chan string
@@ -193,6 +194,8 @@ func (a *macDesktop) refresh(force bool) {
 		}
 	}
 	d := dashboard(a.proxy.Snapshot(), a.config, images.Connected(0), a.session.Mode(), a.session.Confirmation())
+	d.ModelIndex = a.modelIndex
+	d.ModelFixed = a.proxy.ModelOverride() != ""
 	d.Notice = a.notice
 	d.Checking = a.checking
 	d.PreferAI = a.profile != connector.Standard
@@ -242,6 +245,37 @@ func (a *macDesktop) connect() {
 	a.notice = "未覆盖 " + target + "，请核对同名连接器和文件权限。"
 }
 
+// Keep the previous selection until consent. The next render restores both
+// native controls even when AppKit already toggled them before the callback.
+func (a *macDesktop) setModel(index int, fixed bool, confirm func(string, string, string) bool) {
+	if index < 0 || index >= len(macModels) {
+		return
+	}
+	selected := macModels[index]
+	target := ""
+	if fixed {
+		target = selected
+		if a.proxy.ModelOverride() == target {
+			return
+		}
+		details := "本次运行中，后续发往 " + chat.SolModel + " 和 " + chat.AstraModel + " 的对话请求都将使用 " + target + "。其他模型和生图不受影响。\n\n不同模型的 API 费用可能不同。取消勾选或重启代理后恢复跟随 WorkBuddy。"
+		if !confirm("固定使用 "+target+"？", details, "固定使用") {
+			a.notice = "已保留原来的模型设置。"
+			return
+		}
+	}
+	if !a.proxy.SetModelOverride(target) {
+		a.notice = "模型切换失败，已保留原来的设置。"
+		return
+	}
+	a.modelIndex = index
+	if fixed {
+		a.notice = "本次固定使用 " + selected + "，取消勾选或重启代理可恢复跟随。"
+	} else {
+		a.notice = "转发跟随 WorkBuddy 的选择。下拉框中的模型名仅供复制。"
+	}
+}
+
 func (a *macDesktop) setChoice(mode images.Confirmation) {
 	if a.session.Confirmation() == mode {
 		return
@@ -285,7 +319,12 @@ func wbAction(id C.int) {
 	case C.WBAddress:
 		a.copy(macEndpoint, "已复制代理地址。自定义模型请启用 Responses API。")
 	case C.WBModel:
-		a.copy(macModel, "已复制模型名，API Key 只需在 WorkBuddy 中填写。")
+		model := macModels[a.modelIndex]
+		a.copy(model, "已复制 "+model+"，API Key 只需在 WorkBuddy 中填写。")
+	case C.WBSelectSol, C.WBSelectAstra:
+		a.setModel(int(id-C.WBSelectSol), a.proxy.ModelOverride() != "", askMac)
+	case C.WBFixModel:
+		a.setModel(a.modelIndex, a.proxy.ModelOverride() == "", askMac)
 	case C.WBPrompt:
 		a.copy(imageInstruction, "已复制生图指令，请粘贴到 WorkBuddy 并补充图片描述。")
 	case C.WBFolder:

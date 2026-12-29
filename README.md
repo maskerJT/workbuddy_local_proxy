@@ -9,7 +9,7 @@
 
 [**下载 Windows x64 单文件 App（Intel / AMD）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/WorkBuddy-Proxy-x64.exe)　·　[**Windows ARM64 单文件 App**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/WorkBuddy-Proxy-arm64.exe)
 
-[**下载 Mac 版（Apple 芯片）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.5.1/WorkBuddy-Proxy-macOS-arm64.zip)　·　[**下载 Mac 版（Intel）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.5.1/WorkBuddy-Proxy-macOS-x64.zip)　·　[Mac 校验值](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.5.1/SHA256SUMS.txt)
+[**下载 Mac 版（Apple 芯片）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.6.0/WorkBuddy-Proxy-macOS-arm64.zip)　·　[**下载 Mac 版（Intel）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.6.0/WorkBuddy-Proxy-macOS-x64.zip)　·　[Mac 校验值](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.6.0/SHA256SUMS.txt)
 
 Mac 和 Windows 独立发版。Mac 用 `macos-v` 标签，Windows 沿用 GitHub 的 Latest。请按平台下载，勿混用更新包。本项目由社区独立维护。
 
@@ -17,7 +17,21 @@ Mac 和 Windows 独立发版。Mac 用 `macos-v` 标签，Windows 沿用 GitHub 
 
 *上图为 Windows 自动化测试窗口，使用模拟客户端完成握手，未执行付费请求。*
 
-**Windows v0.5.0 用户**　点击主页「检查更新」并确认安装。v0.5.1 起，桌面图标和窗口左上角都能看到绿色猫脸与金色钥匙。原有模型和 MCP 配置继续使用。
+## 在 GPT-6.3 Astra 和 GPT-6.2 Sol 之间切换
+
+**已经在用 Sol，想直接试 Astra**　Windows v0.5.0 及以上点「检查更新」，Mac v0.5.1 及以上点「检查并更新」。升级到 v0.6.0 后，在代理的模型下拉框选 `gpt-6.3-astra`，勾选「固定使用」并确认。保留 WorkBuddy 里的 Sol 配置，新建对话即可。密钥所在的 OpenAI 项目需要有目标模型的使用权限。
+
+**想在 WorkBuddy 里按对话选模型**　保持代理「跟随 WorkBuddy」。在 WorkBuddy 的模型设置里新增一项「自定义」，填入下表内容。保留原来的 Sol 配置，保存后在新对话的模型列表选择 Astra。
+
+| 设置 | 填写内容 |
+| --- | --- |
+| 模型名称和 ID | `gpt-6.3-astra` 或 `gpt-6.2-sol`，每个模型单独添加 |
+| 地址 | `http://127.0.0.1:8765/v1` |
+| API Key | 在 WorkBuddy 中填写自己的 OpenAI 密钥 |
+| 接口 | 开启 OpenAI Responses API，关闭自定义协议 |
+| 能力 | 开启工具调用、图片输入和推理，建议先用 Medium |
+
+未勾选时，下拉框只决定「复制模型」的内容。勾选后，所有通过本机代理发给这两个 ID 的后续对话和上下文压缩请求都会使用指定模型。WorkBuddy 里可能仍显示原来的名称。不同模型费用可能不同，建议切换后新建对话。取消勾选或退出代理即可恢复跟随。其他模型、旧式连接测试和生图 MCP 保持原有设置。代理不会自动更换密钥或在调用失败后切换模型。[Astra 模型说明](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
 
 **Windows 从 v0.4.1 或更早的版本升级**　旧版没有更新按钮。先退出 WorkBuddy 和代理，下载上方对应的 EXE 放回原目录，保留原文件名。已通过 PowerShell 安装的用户可以重新运行下方安装命令。
 
@@ -25,9 +39,9 @@ Mac 和 Windows 独立发版。Mac 用 `macos-v` 标签，Windows 沿用 GitHub 
 
 支持 macOS 13 或更新版本。在「关于本机」查看芯片类型，下载对应的 ZIP 并解压，或按[构建说明](packaging/macos/README.md)自行编译。应用采用本机临时签名，未做 Apple 公证。请核对下载来源和 SHA-256。认准绿色猫脸左上角的金色钥匙。将 `WorkBuddy Proxy.app` 放入个人应用程序目录，之后在固定位置双击。首次打开时会显示代理主窗口，同时在后台打开已安装的 WorkBuddy。关闭窗口后仍可转发请求，点 Dock 图标或重新双击应用可找回主窗口，按 `⌘Q` 退出。无需登录启动项。
 
-**Mac 更新**　v0.5.1 起，点击「检查并更新」即可查询本机架构适用的 [Mac 正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/tag/macos-v0.5.1)。确认后自动下载、校验、原位安装并重启。若有正在处理的请求，本次不会替换。原 v0.5.0 试用版需要手动升级一次。重启后请先聊一句恢复内存密钥复用。
+**Mac 更新**　v0.5.1 起，点击「检查并更新」即可查询本机架构适用的 [Mac 正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/tag/macos-v0.6.0)。确认后自动下载、校验、原位安装并重启。若有正在处理的请求，本次不会替换。原 v0.5.0 试用版需要手动升级一次。重启后请先聊一句恢复内存密钥复用。
 
-在 WorkBuddy 自定义模型中使用 `http://127.0.0.1:8765/v1` 和 `gpt-6.2-sol`，开启 Responses API 与工具调用。密钥只填写在 WorkBuddy 内。已有相同配置可以直接沿用。点击「接入生图」，以客户端显示的路径选择 `~/.workbuddy-ai/mcp.json` 或 `~/.workbuddy/mcp.json`。英文版 WorkBuddy AI 的入口为 **Experts · Skills · Connectors → Connectors → Custom connectors**。检查 `openai-images` 指向刚安装的应用后，再点击 Trust 并启用。
+在 WorkBuddy 自定义模型中使用 `http://127.0.0.1:8765/v1` 和 `gpt-6.3-astra` 或 `gpt-6.2-sol`，开启 Responses API 与工具调用。密钥只填写在 WorkBuddy 内。已有相同配置可以直接沿用。点击「接入生图」，以客户端显示的路径选择 `~/.workbuddy-ai/mcp.json` 或 `~/.workbuddy/mcp.json`。英文版 WorkBuddy AI 的入口为 **Experts · Skills · Connectors → Connectors → Custom connectors**。检查 `openai-images` 指向刚安装的应用后，再点击 Trust 并启用。
 
 启动后先用自定义模型成功对话一次，再点击「复制生图指令」，粘贴到聊天框并补充描述。生图使用 OpenAI API 额度，默认每次确认，图片保存到 `~/WorkBuddy Images`。关闭复用会清除内存中的密钥，Mac 版此时暂停生图。「已配置」指配置文件中的命令与本应用匹配，客户端完成握手时显示「已连接」，空闲释放连接后可以回到「已配置」。
 
@@ -51,7 +65,7 @@ Mac 和 Windows 独立发版。Mac 用 `macos-v` 标签，Windows 沿用 GitHub 
 
 1. 把下载的 EXE 放到固定文件夹，保留文件名。关闭旧版聊天代理，双击新版。已有 TUN 保持开启即可。应用会尝试打开本机 WorkBuddy，找不到时请手动打开。
 2. 核对提示中的配置路径，确认添加生图工具。应用只会在当前用户的 [WorkBuddy MCP 配置](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) 里新增缺失的 `openai-images`。应用会识别 `.workbuddy-ai` 和 `.workbuddy`。同时存在两个目录或无法判断时，按客户端「添加 MCP 服务器」显示的文件路径选择。原有配置不会被覆盖。旧版连接器指向其他目录时，请点「复制配置」，在 WorkBuddy 更新原连接器，必要时重启客户端。
-3. 在 WorkBuddy 的自定义模型里填 `http://127.0.0.1:8765/v1`、`gpt-6.2-sol` 和自己的 OpenAI API Key。打开 **OpenAI Responses API** 和工具调用，关闭自定义协议。原来已经能聊天的用户保留原设置。
+3. 在 WorkBuddy 的自定义模型里填 `http://127.0.0.1:8765/v1`、所选模型 ID 和自己的 OpenAI API Key。打开 **OpenAI Responses API** 和工具调用，关闭自定义协议。原来已经能聊天的用户保留原设置。
 4. 在 WorkBuddy 中信任并启用 `openai-images`。Windows 中文版 5.13.1 的入口为「发现 → 插件 → 我的 → 添加 → 自定义连接器」。如果列表没有它，点「添加 MCP」核对路径和配置。已有正确条目时可以只调整缩进，点「保存」后返回列表。确认 EXE 路径可信，再点「信任」。展开后应显示 `openai_generate_image`，1/1 个工具已启用。
 5. 新建本地对话，选择该模型，先发一句“只回复 OK”。看到「正在复用本次聊天密钥」后，就可以发下面的指令。
 

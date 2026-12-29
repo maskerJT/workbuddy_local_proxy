@@ -42,6 +42,7 @@ type Proxy struct {
 	diagnostic chan struct{}
 	mu         sync.Mutex
 	stats      Status
+	override   string
 }
 
 // New serves a single loopback address. The port is only for reporting the

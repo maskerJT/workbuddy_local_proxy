@@ -33,6 +33,7 @@ public static class DesktopTest {
   [DllImport("user32.dll")] public static extern uint IsDlgButtonChecked(IntPtr hwnd,int id);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,uint flags);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd,out RECT area);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
   public struct RECT { public int x,y,w,h; }
@@ -107,6 +108,26 @@ function Complete-TestDialog($hwnd, [int]$answer) {
   if ([DesktopTest]::GetWindow($dialog,4) -ne $hwnd) { throw 'Unexpected dialog owner' } # GW_OWNER
   Send-TestMessage ([DesktopTest]::GetDlgItem($dialog,$answer)) 245 # BM_CLICK on IDYES or IDNO
 }
+function Select-TestModel($hwnd, [int]$index) {
+  $picker = [DesktopTest]::GetDlgItem($hwnd,113)
+  Assert-TestWindow $picker
+  # CB_SETCURSEL does not generate a notification. Post CBN_SELCHANGE to
+  # the owner just as for a keyboard selection, allowing modal confirmation.
+  if ([DesktopTest]::SendMessage($picker,0x14e,$index,0).ToInt32() -ne $index -or
+      ![DesktopTest]::PostMessage($hwnd,0x111,(0x10000 + 113),$picker)) { throw 'Model selection failed' }
+}
+function Assert-TestModel($hwnd, [int]$index, [int]$pinned) {
+  $picker = [DesktopTest]::GetDlgItem($hwnd,113)
+  Assert-TestWindow $picker
+  Assert-TestWindow ([DesktopTest]::GetDlgItem($hwnd,114))
+  $limit = (Get-Date).AddSeconds(5)
+  do {
+    Start-Sleep -Milliseconds 100
+    if ((Get-Date) -gt $limit) { throw "Expected model index $index with pin $pinned" }
+  } until ([DesktopTest]::FindWindow('#32770','WorkBuddy Proxy') -eq [IntPtr]::Zero -and
+           [DesktopTest]::SendMessage($picker,0x147,0,0).ToInt32() -eq $index -and
+           [DesktopTest]::IsDlgButtonChecked($hwnd,114) -eq $pinned)
+}
 function Assert-ConfirmationMode($hwnd, [int]$expected) {
   $limit = (Get-Date).AddSeconds(5)
   do {
@@ -150,8 +171,14 @@ try {
       throw "Unexpected pre-chat error. $($result.result.content[0].text)"
     }
     Start-Sleep -Milliseconds 1600
-    Assert-TestWindow $hwnd
+    # Choosing and copying Astra must leave WorkBuddy in control of routing.
+    Assert-TestModel $hwnd 0 0
+    Select-TestModel $hwnd 1
+    Assert-TestModel $hwnd 1 0
     Capture-Window $hwnd
+    Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,103)) 245
+    Start-Sleep -Milliseconds 500
+    if ((Get-Clipboard -Raw) -cne 'gpt-6.3-astra') { throw 'Copy Astra model failed' }
     # Exercise the native clipboard and ensure the toggle revokes reuse.
     $copy = [DesktopTest]::GetDlgItem($hwnd,102)
     $toggle = [DesktopTest]::GetDlgItem($hwnd,106)
@@ -166,6 +193,26 @@ try {
     if (!$proc.WaitForExit(5000)) { throw 'MCP process did not exit' }
   } finally { if (!$proc.HasExited) { $proc.Kill() } }
   if ($initial -cne (Get-FileHash -LiteralPath $mcpFile).Hash) { throw 'Existing settings changed' }
+  # Decline and accept a temporary pin. Declining a change must restore
+  # Astra. Unpin, then leave a pin active to verify restart clears it.
+  $pin = [DesktopTest]::GetDlgItem($hwnd,114)
+  Send-TestMessage $pin 245
+  Complete-TestDialog $hwnd 7
+  Assert-TestModel $hwnd 1 0
+  Send-TestMessage $pin 245
+  Complete-TestDialog $hwnd 6
+  Assert-TestModel $hwnd 1 1
+  Select-TestModel $hwnd 0
+  Complete-TestDialog $hwnd 7
+  Assert-TestModel $hwnd 1 1
+  Select-TestModel $hwnd 0
+  Complete-TestDialog $hwnd 6
+  Assert-TestModel $hwnd 0 1
+  Send-TestMessage $pin 245
+  Assert-TestModel $hwnd 0 0
+  Send-TestMessage $pin 245
+  Complete-TestDialog $hwnd 6
+  Assert-TestModel $hwnd 0 1
   # No connected MCP or credentials. Reject persistent opt-in, then allow one run.
   Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,112)) 245
   Complete-TestDialog $hwnd 7
@@ -181,6 +228,7 @@ foreach ($expected in 110,112) {
   $gui = Start-TestApp $false
   try {
     $hwnd = Wait-TestWindow
+    Assert-TestModel $hwnd 0 0
     Assert-ConfirmationMode $hwnd $expected
     $next = $expected -eq 110 ? 112 : 110
     Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,$next)) 245

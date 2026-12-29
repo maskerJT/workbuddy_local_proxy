@@ -40,8 +40,8 @@ inputs=(
     internal/bridge/{bridge,bridge_darwin,bridge_test}.go
     internal/buildinfo/version_darwin.go
     internal/chat/index.html
-    internal/chat/{diagnose,probe,proxy,request,response,transform}.go
-    internal/chat/{diagnose,probe,proxy,transform}_test.go
+    internal/chat/{diagnose,model,probe,proxy,request,response,transform}.go
+    internal/chat/{diagnose,model,probe,proxy,transform}_test.go
     internal/connector/{config,files,files_unix,profiles,connector_test,profiles_test}.go
     internal/images/{commands,confirmation,confirmation_darwin,credential_other,desktop_other}.go
     internal/images/{generate,mcp,session,signal_darwin}.go

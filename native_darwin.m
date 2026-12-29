@@ -6,9 +6,11 @@ extern void wbTick(void);
 
 static NSWindow *panel;
 static NSStatusItem *item;
-static NSMenuItem *metrics, *credential, *mcpStatus;
+static NSMenuItem *metrics, *credential, *mcpStatus, *modelStatus;
 static BOOL stopping, preferAI=YES;
-static NSTextField *version, *summary, *endpoint, *model, *mode, *tip, *notice;
+static NSTextField *version, *summary, *endpoint, *mode, *tip, *notice, *modelHint;
+static NSPopUpButton *model;
+static NSButton *fixModel;
 static NSTextField *chatBadge, *mcpBadge;
 static NSSegmentedControl *choice;
 static NSMutableDictionary<NSNumber *, NSButton *> *buttons;
@@ -250,7 +252,21 @@ static void buildWindow(id delegate){
     chatBadge=badge(chat);
     summary=text(chat,@"",NSMakeRect(24,50,585,22),13.5,NSFontWeightRegular,muted);
     endpoint=valueRow(chat,@"地址",79);
-    model=valueRow(chat,@"模型",129);
+    WBPlane *row=box(chat,NSMakeRect(24,129,458,37),8,0xF2F6F7);
+    text(row,@"模型",NSMakeRect(14,10,62,20),13,NSFontWeightMedium,muted);
+    model=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(76,5,166,27) pullsDown:NO];
+    model.font=[NSFont monospacedSystemFontOfSize:13 weight:NSFontWeightMedium];
+    model.accessibilityLabel=@"对话模型";
+    model.toolTip=@"选择要复制的模型名。勾选「固定使用」后，本次对话转发才会使用所选模型。";
+    model.target=delegate;model.action=@selector(selectModel:);
+    [row addSubview:model];
+    fixModel=[NSButton checkboxWithTitle:@"固定使用" target:delegate action:@selector(performControl:)];
+    fixModel.tag=WBFixModel;
+    fixModel.frame=NSMakeRect(255,7,86,23);
+    fixModel.toolTip=@"仅在本次运行中固定 Sol 和 Astra 的对话模型。取消勾选或重启后恢复跟随 WorkBuddy。";
+    [row addSubview:fixModel];
+    modelHint=text(row,@"",NSMakeRect(339,10,106,20),12,NSFontWeightMedium,muted);
+    modelHint.alignment=NSTextAlignmentRight;
     button(chat,delegate,WBAddress,@"复制地址",@"doc.on.doc",NSMakeRect(496,79,110,37));
     button(chat,delegate,WBModel,@"复制模型",@"doc.on.doc",NSMakeRect(496,129,110,37));
 
@@ -289,7 +305,14 @@ void wbRender(const char *data){
     NSDictionary *s=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:data length:strlen(data)] options:0 error:nil];
     if(!s)return;
     version.stringValue=[@"本地工作台    /    " stringByAppendingString:s[@"Version"]];
-    endpoint.stringValue=s[@"Address"];model.stringValue=s[@"Model"];
+    endpoint.stringValue=s[@"Address"];
+    if(!model.numberOfItems)[model addItemsWithTitles:s[@"Models"]];
+    [model selectItemAtIndex:[s[@"ModelIndex"] integerValue]];
+    BOOL fixed=[s[@"ModelFixed"] boolValue];
+    fixModel.state=fixed?NSControlStateValueOn:NSControlStateValueOff;
+    modelHint.stringValue=fixed?@"仅本次运行":@"跟随 WorkBuddy";
+    modelHint.textColor=rgb(fixed?teal:muted);
+    modelStatus.title=fixed?[@"本次固定  ·  " stringByAppendingString:model.titleOfSelectedItem]:@"模型  ·  跟随 WorkBuddy";
     summary.stringValue=s[@"Summary"];mode.stringValue=s[@"Mode"];tip.stringValue=s[@"Tip"];
     notice.stringValue=s[@"Notice"];notice.toolTip=notice.stringValue;
     CGFloat h=[notice sizeThatFits:NSMakeSize(493,41)].height;
@@ -315,6 +338,10 @@ void wbRender(const char *data){
 @implementation WBApplication
 -(void)show:(id)sender {bringForward();wbAction(WBRefresh);}
 -(void)performControl:(id)sender {if(!NSApp.modalWindow)wbAction((int)[sender tag]);}
+-(void)selectModel:(NSPopUpButton *)sender{
+    NSInteger next=sender.indexOfSelectedItem;
+    if(!NSApp.modalWindow && next>=0 && next<sender.numberOfItems)wbAction(WBSelectSol+(int)next);
+}
 -(void)choose:(NSSegmentedControl *)sender{
     NSInteger next=sender.selectedSegment;
     if(next>=0 && next<3)wbAction(WBAsk+(int)next);
@@ -359,6 +386,7 @@ void wbRender(const char *data){
     row(@"显示 WorkBuddy Proxy",@selector(show:),0);
     [bar addItem:NSMenuItem.separatorItem];
     metrics=row(@"对话",NULL,0);
+    modelStatus=row(@"模型",NULL,0);
     mcpStatus=row(@"生图 MCP",NULL,0);
     credential=row(@"密钥复用",NULL,0);
     [bar addItem:NSMenuItem.separatorItem];

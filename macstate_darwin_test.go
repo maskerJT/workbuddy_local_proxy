@@ -54,3 +54,51 @@ func TestMacBothProfilesPreferRegisteredExecutable(t *testing.T) {
 		t.Fatal("unexpected profile")
 	}
 }
+
+func TestMacModelSelection(t *testing.T) {
+	newDesktop := func() *macDesktop {
+		return &macDesktop{proxy: chat.NewDesktop("127.0.0.1:8765", nil, 0, nil)}
+	}
+	a := newDesktop()
+	check := func(selected, fixed string) {
+		t.Helper()
+		if macModels[a.modelIndex] != selected || a.proxy.ModelOverride() != fixed {
+			t.Fatalf("selection %q, override %q; want %q, %q", macModels[a.modelIndex], a.proxy.ModelOverride(), selected, fixed)
+		}
+	}
+	const sol, astra = "gpt-6.2-sol", "gpt-6.3-astra"
+	check(sol, "")
+	for _, tc := range []struct {
+		index                       int
+		fixed, prompt, accept       bool
+		wantSelection, wantOverride string
+	}{
+		{1, false, false, false, astra, ""}, // Copy only.
+		{1, true, true, false, astra, ""},   // Cancel pinning.
+		{1, true, true, true, astra, astra},
+		{0, true, true, false, astra, astra}, // Cancel switching while pinned.
+		{0, true, true, true, sol, sol},
+		{0, true, false, false, sol, sol},
+		{-1, true, false, false, sol, sol},
+		{2, true, false, false, sol, sol},
+		{0, false, false, false, sol, ""},
+		{1, true, true, true, astra, astra},
+	} {
+		prompted := false
+		a.setModel(tc.index, tc.fixed, func(title, detail, action string) bool {
+			prompted = true
+			if !strings.Contains(title, macModels[tc.index]) || action != "固定使用" ||
+				!strings.Contains(detail, sol) || !strings.Contains(detail, astra) ||
+				!strings.Contains(detail, "API 费用") || !strings.Contains(detail, "重启") {
+				t.Fatalf("unclear model confirmation: %s %s %s", title, detail, action)
+			}
+			return tc.accept
+		})
+		if prompted != tc.prompt {
+			t.Fatalf("unexpected confirmation for %+v", tc)
+		}
+		check(tc.wantSelection, tc.wantOverride)
+	}
+	a = newDesktop()
+	check(sol, "")
+}

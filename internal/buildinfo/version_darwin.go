@@ -2,4 +2,4 @@
 package buildinfo
 
 // The macOS release tag is "macos-" + Version.
-const Version = "v0.5.1"
+const Version = "v0.6.0"

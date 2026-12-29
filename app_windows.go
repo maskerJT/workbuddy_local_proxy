@@ -26,7 +26,6 @@ const (
 	appTitle    = "WorkBuddy Proxy"
 	windowClass = "WorkBuddyLocalProxy.Desktop"
 	endpoint    = "http://127.0.0.1:8765/v1"
-	model       = "gpt-6.2-sol"
 )
 
 const (
@@ -42,7 +41,11 @@ const (
 	askID
 	onceID
 	alwaysID
+	modelPickerID
+	fixModelID
 )
+
+var desktopModels = [...]string{chat.SolModel, chat.AstraModel}
 
 // The GUI and the chat server share typed state in this process. No browser,
 // webview, password form or endpoint for reading a key is needed.
@@ -56,6 +59,7 @@ type desktop struct {
 	session                      images.Session
 	status                       chat.Status
 	mode                         images.Mode
+	modelIndex                   int
 	profile                      connector.Profile
 	config                       connector.State
 	connected, checking, running bool
@@ -207,6 +211,38 @@ func (a *desktop) launch() {
 	}
 }
 
+// Selection is for copying until the user explicitly opts into routing.
+// The combo and checkbox always reflect the last confirmed choice.
+func (a *desktop) chooseModel(id int) {
+	index := int(user("SendMessageW", a.modelPicker, 0x147, 0, 0)) // CB_GETCURSEL
+	if index < 0 || index >= len(desktopModels) {
+		return
+	}
+	model := desktopModels[index]
+	fixed := a.proxy.ModelOverride() != ""
+	switch {
+	case id == fixModelID && fixed:
+		a.proxy.SetModelOverride("")
+		user("SendMessageW", a.buttons[fixModelID], 0xf1, 0, 0) // BM_SETCHECK
+		a.notice = "已恢复跟随 WorkBuddy 的模型选择。"
+	case id == modelPickerID && index == a.modelIndex:
+		return
+	case id == modelPickerID && !fixed:
+		a.modelIndex = index
+		a.notice = "可复制所选模型名。未勾选「固定使用」时跟随 WorkBuddy。"
+	default:
+		msg := "本次运行固定使用 " + model + " 吗？\n\n发往 " + chat.SolModel + " 和 " + chat.AstraModel + " 的后续对话请求都将使用所选模型，API 费用可能变化。其他模型和生图不受影响。\n\n取消勾选或重启代理后恢复跟随 WorkBuddy。"
+		if question(a.hwnd, msg, 0x134) != 6 || !a.proxy.SetModelOverride(model) {
+			user("SendMessageW", a.modelPicker, 0x14e, uintptr(a.modelIndex), 0) // CB_SETCURSEL
+			a.notice = "已保留原来的模型设置。"
+			return
+		}
+		a.modelIndex = index
+		user("SendMessageW", a.buttons[fixModelID], 0xf1, 1, 0)
+		a.notice = "本次固定使用 " + model + "。取消勾选或重启代理即可恢复。"
+	}
+}
+
 func (a *desktop) clicked(id int) {
 	switch id {
 	case askID, onceID, alwaysID:
@@ -219,7 +255,10 @@ func (a *desktop) clicked(id int) {
 	case addressID:
 		a.copy(endpoint, "已复制聊天地址。请在 WorkBuddy 的自定义模型中开启 Responses API。")
 	case modelID:
-		a.copy(model, "已复制模型名。聊天密钥仅在 WorkBuddy 中填写。")
+		model := desktopModels[a.modelIndex]
+		a.copy(model, "已复制 "+model+"。API Key 只需在 WorkBuddy 中填写。")
+	case modelPickerID, fixModelID:
+		a.chooseModel(id)
 	case configID:
 		config, err := images.Config(0)
 		if err != nil {

@@ -2,7 +2,8 @@
 #define WB_CONTROLS_H
 enum {
     WBLaunch = 1, WBAddress, WBModel, WBConnect, WBConfig, WBShare, WBFolder,
-    WBTest, WBUpdate, WBAsk, WBOnce, WBAlways, WBPrompt, WBRefresh
+    WBTest, WBUpdate, WBAsk, WBOnce, WBAlways, WBPrompt, WBRefresh,
+    WBSelectSol, WBSelectAstra, WBFixModel
 };
 void wbRun(void);
 void wbFailure(void);
