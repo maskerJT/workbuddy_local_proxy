@@ -12,9 +12,15 @@ Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更�
 | `internal/update` | 检查 GitHub 正式版、下载完整性校验、Windows 原位替换与重启 |
 | `internal/upstream`、`internal/buildinfo` | 官方上游地址、网络策略、脱敏错误类别及版本号 |
 
+## 共用桌面界面
+
+`dashboard_layout.go` 定义两端的布局、控件位置和按钮文案，`dashboard.go` 处理状态、复制、模型选择和付费生图确认。Windows 用 Win32 渲染，Mac 用 AppKit 渲染。改动交互时同步维护 `dashboard_test.go` 和 Windows 的 `scripts/test-desktop.ps1`。新增操作时核对 `controls_darwin.h` 的编号。
+
+Windows 关闭窗口时仅在托盘图标可用时隐藏，用户可单击图标或重新启动 EXE 恢复。托盘右键退出或主窗口 `Ctrl+Q` 会结束进程。Mac 通过菜单栏或 Dock 恢复，按 `⌘Q` 退出。
+
 ## 进程和密钥边界
 
-`WorkBuddy Proxy.exe` 无参数启动时打开桌面窗口，监听 `127.0.0.1:8765` 和本机命名管道。WorkBuddy 另行以 `-image-mcp` 启动 stdio 子进程。子进程仅向标准输出写 JSON-RPC 消息，收到 `initialize` 和有效的 `notifications/initialized` 后持有 Windows 命名事件，直到会话退出。事件按安装目录及代理端口隔离，只表示握手状态，不参与授权。Windows 桌面版会区分已结束的短会话与仍在运行的会话。「检测 MCP」以当前 EXE 执行离线握手和 `tools/list`，不运行配置文件中的命令，不触发真实会话信号。
+`WorkBuddy Proxy.exe` 无参数启动时打开桌面窗口，监听 `127.0.0.1:8765` 和本机命名管道。WorkBuddy 另行以 `-image-mcp` 启动 stdio 子进程。子进程仅向标准输出写 JSON-RPC 消息，收到 `initialize` 和有效的 `notifications/initialized` 后持有 Windows 命名事件，直到会话退出。事件按安装目录及代理端口隔离，只表示握手状态，不参与授权。Windows 桌面版会区分已结束的短会话与仍在运行的会话。已接入后点击「检查配置」，以当前 EXE 执行离线握手和 `tools/list`，不运行配置文件中的命令，不触发真实会话信号。
 
 - 桌面版每次启动默认开启本次复用。OpenAI 普通 `POST /v1/responses` 在同一次启用期间收到上游 HTTP 200 的 JSON 或 SSE 响应头后，才暂存符合条件的密钥。跳过连接测试、错误响应及带有 `OpenAI-Organization` 或 `OpenAI-Project` 的请求。关闭复用、退出或遇到不同的有效密钥会清空会话密钥，换密钥时暂停复用。命令行聊天入口不启用此功能。
 - 默认连接器经本机通道传递提示词、画幅和服务商标记，由桌面主进程确认并提交生图请求。管道不传密钥，聊天 HTTP 端口不提供生图路由。桌面连接器需要主程序运行。旧命令行连接器在桌面应用未运行时可独立工作，显式指定 `--proxy-port` 时始终使用独立凭据。
@@ -29,13 +35,13 @@ Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更�
 
 ## 模型选择
 
-桌面版默认跟随 WorkBuddy。Windows 在下拉框选择模型并确认后固定，选回「跟随 WorkBuddy」立即解除。模型名复制按钮不影响转发。Mac 仍需勾选「固定使用」并确认。该设置仅保存在本进程，HTTP 接口不提供写入操作。普通请求按开始处理时的选择转发。旧式测试连接仍验证所填写的模型，Sol 和 Astra 使用低推理强度。
+桌面版默认跟随 WorkBuddy。两端的下拉框在未勾选时只选择待复制的模型。勾选「固定使用」或在固定期间切换模型需要确认。拒绝会恢复原选项与勾选状态，取消勾选则解除固定并保留下拉选择。该设置仅保存在本进程，HTTP 接口不提供写入操作。普通请求按开始处理时的选择转发。旧式测试连接仍验证所填写的模型，Sol 和 Astra 使用低推理强度。
 
 固定模式在 96 MiB 的单请求限制内读取 Responses 和 compact 请求体，只替换顶层 `model` 值为 `gpt-6.2-sol` 或 `gpt-6.3-astra` 的请求。其他模型、工具定义、历史对话和嵌套字段保留。遇到重复模型字段或无效 JSON 时在本机拒绝。测试位于 `internal/chat/model_test.go`。
 
 ## Windows 桌面版更新
 
-1. 仅点击「检查更新」时，通过独立的 HTTPS 请求访问本项目的 GitHub Releases 最新正式版 API。请求不带模型密钥、提示词或用户配置。只接受更高的 `v主版本.次版本.修订号`，按当前程序架构选择对应的单文件 EXE。
+1. 仅点击「检查并更新」时，通过独立的 HTTPS 请求访问本项目的 GitHub Releases 最新正式版 API。请求不带模型密钥、提示词或用户配置。只接受更高的 `v主版本.次版本.修订号`，按当前程序架构选择对应的单文件 EXE。
 2. 用户确认后才从固定仓库和标签下载。重定向限 GitHub 发布资源域名。下载上限 64 MiB，校验长度与 GitHub 发布元数据中的 SHA-256。临时文件在执行前核对摘要，执行 `-version` 和 `-check` 离线检查。发布源和摘要来自同一个 GitHub 仓库，校验无法替代发布者签名。
 3. 若有对话或生图正在处理，本次更新停止。原程序先改名备份，新程序就位后重新核对摘要，再从原路径启动。替换或进程创建失败时尝试恢复备份。新版等旧进程退出后再接管本机端口。旧连接器仍占用原程序时可能留下 `.previous` 文件。
 4. 只更新桌面程序。PowerShell 安装用户如需同步更新命令行工具，请按 README 重新运行安装命令。
@@ -63,7 +69,7 @@ Windows 和 Mac 共用透明母图 `packaging/macos/ProxyKey.png`。运行 `go g
 
 ## 发布 Mac 包
 
-1. 只调整 `internal/buildinfo/version_darwin.go` 的版本号和 `packaging/macos/Info.plist` 的构建号。运行测试，按[构建说明](../packaging/macos/README.md)打包 Apple 芯片和 Intel 两个版本，合并各自的 SHA256SUMS.txt。
+1. 两端共用 `internal/buildinfo/version.go` 的版本号，Mac 构建脚本据此写入版本和构建号。运行测试，按[构建说明](../packaging/macos/README.md)打包 Apple 芯片和 Intel 两个版本，合并各自的 SHA256SUMS.txt。
 2. 使用独立的 `macos-vX.Y.Z` 标签，指向包含 Mac 代码的已测试提交。先创建草稿，上传两个 macOS ZIP 和校验文件。发布时显式选择 `--latest=false`，保留 Windows 的 Latest 和 PowerShell 安装固定版本。
 3. 比对发布前后的 Windows Latest 标签、文件名和 SHA-256，确认没有改变。验证两个 Mac ZIP 与校验文件匹配，并用「检查并更新」核对 Mac 通道。
 
@@ -71,7 +77,7 @@ Mac 版只读取本仓库的 GitHub Releases 列表，忽略草稿、预发布�
 
 ## 发布 Windows 包
 
-1. 更新 `internal/buildinfo/version.go`。在 macOS 或 Linux 上准备 Go、zip 和 shasum 或 sha256sum。
+1. 核对共享版本号 `internal/buildinfo/version.go`。在 macOS 或 Linux 上准备 Go、zip 和 shasum 或 sha256sum。
 2. 运行 `sh scripts/release.sh` 生成两个架构的单文件 GUI、ZIP 和 SHA256SUMS.txt。准备发布时运行 `sh scripts/release.sh --pin-installer`，同步更新 PowerShell 安装器中的版本和校验值。校验值对应本次产物，请原样上传。两个 ZIP 均包含桌面版和原控制台版。
 3. 在发布分支运行 CI，核对上传的 ZIP 摘要。安装脚本使用固定标签，须确保对应下载链接已可用。可先发布预发行版，并从对应分支手动运行 Windows installer 工作流。
 4. 确认安装、旧版升级、MCP 发现和卸载测试通过后，再更新 main 分支与最新版。保持 `workbuddy-local-proxy.exe` 路径和 `-image-mcp` 参数，以兼容现有连接器。

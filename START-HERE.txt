@@ -1,11 +1,14 @@
 WorkBuddy Local Proxy    |    Windows 桌面版
 
-1. 完整解压到固定目录，先关闭旧版聊天代理。
-   双击带有绿色猫脸和金色钥匙图标的 WorkBuddy Proxy.exe，保留窗口即可。系统 TUN 可以照常使用。
+1. 完整解压到固定目录，先退出旧版聊天代理。
+   双击带有绿色猫脸和金色钥匙图标的 WorkBuddy Proxy.exe。系统 TUN 可以照常使用。
    右上角“打开 WorkBuddy”可唤起已有窗口，也会查找桌面和开始菜单快捷方式。
    未找到时，按提示选择 WorkBuddy.exe 或 WorkBuddy AI.exe，代理会记住路径。
 
-2. 程序自动识别 .workbuddy-ai 和 .workbuddy。若出现目录选择框，核对路径。
+   关闭窗口后代理仍在托盘运行，单击托盘图标或再次双击应用即可恢复。
+   右键托盘图标选择退出，或在主窗口按 Ctrl+Q。托盘不可用时，关闭窗口会退出。
+
+2. 如需生图，点“接入生图”。程序自动识别 .workbuddy-ai 和 .workbuddy。若出现目录选择框，核对路径。
    “是”对应 .workbuddy-ai，“否”对应 .workbuddy，“取消”不修改。
    以 WorkBuddy 的“添加 MCP 服务器”页面显示的配置文件路径为准。
    确认路径后，同意添加生图工具。
@@ -15,10 +18,10 @@ WorkBuddy Local Proxy    |    Windows 桌面版
    未列出时，点“添加 MCP”核对路径，已有配置可调整缩进后保存并返回列表。
    确认程序路径可信，再点击“信任”并启用 openai-images，查看 2/2 个工具已启用。
    “已配置”表示配置匹配，“已连接”表示握手完成且会话仍在，空闲后可显示“已握手”。
-   WorkBuddy 绿灯且显示 2/2 时，无需反复重连。“检测 MCP”只离线检查本机程序
+   WorkBuddy 绿灯且显示 2/2 时，无需反复重连。已接入后点“检查配置”可离线检查本机程序
    的握手与工具列表，不消耗额度，也不验证客户端授权或密钥。
 
-3. 已配置聊天模型的用户无需重填。首次设置请在 WorkBuddy 里填写：
+3. 已配置聊天模型的用户无需重填。首次使用可按下列设置添加。
    地址     http://127.0.0.1:8765/v1
    模型     gpt-6.3-astra 或 gpt-6.2-sol（可分别添加）
    密钥     仅在 WorkBuddy 的模型设置中填写自己的 OpenAI API Key
@@ -30,9 +33,9 @@ WorkBuddy Local Proxy    |    Windows 桌面版
    密钥     在 WorkBuddy 中填写 Google AI Studio 密钥
    关闭 OpenAI Responses API 和自定义协议，开启工具调用。Gemini 始终跟随 WorkBuddy。
 
-   GPT 默认“跟随 WorkBuddy”。“复制 Sol”和“复制 Astra”仅复制模型 ID。
-   下拉选择具体模型并确认后，本次运行中这两个模型的后续对话都将使用所选模型。
-   费用可能变化。选回“跟随 WorkBuddy”立即解除固定，重启代理也会恢复跟随。
+   GPT 默认“跟随 WorkBuddy”。下拉选择模型后，点“复制模型”即可复制模型 ID。
+   勾选“固定使用”并确认后，本次运行中这两个模型的后续对话都将使用所选模型。
+   费用可能变化。取消勾选可恢复跟随，保留下拉选择。重启代理也会恢复跟随。
 
 4. 选择该模型，在本地新对话里发一句“只回复 OK”。
    App 默认开启本次复用。正常聊天通过后，密钥只在主进程内存中暂存。
@@ -48,13 +51,14 @@ WorkBuddy Local Proxy    |    Windows 桌面版
    请返回保存路径，失败就停止，不重试，不使用其他生图工具。
    若仍只有一个工具，请重连 openai-images 或更新其程序路径到新版桌面应用。
 
-   确认设置对两个工具同时生效。升级到 0.7.0 后请重新选择免确认。
+   确认设置对两个工具同时生效。从 0.6.x 或更早版本首次升级到 0.7 系列后需重新选择免确认。
+   0.7.0 已保存的“始终免确认”会保留。
    默认每次生成前都要确认。请拒绝内置 ImageGen 的积分提示。
    主页可选“本次免确认”（退出后恢复）或“始终免确认”（当前用户重启仍有效）。
    免确认会直接发送完整提示词，可能产生多笔 API 费用。选“每次确认”可恢复。
    点击“打开图片文件夹”取图，或访问 %USERPROFILE%\WorkBuddy Images。
 
-5. 点击主页“检查更新”，确认后下载 GitHub 最新正式版并校验，安装后自动重启。
+5. 点击主页“检查并更新”，确认后下载 GitHub 最新正式版并校验，安装后自动重启。
    只更新桌面 EXE，保留 MCP 路径。重启后需重新聊一句以复用密钥。
 
 日常使用只需双击桌面 App，不用再分别打开下面的旧版入口。
@@ -74,6 +78,6 @@ WorkBuddy Local Proxy    |    Windows 桌面版
 恢复官方直连
    GPT 将 WorkBuddy 地址改回 https://api.openai.com/v1，保持 Responses API 开启。
    Gemini 地址改为 https://generativelanguage.googleapis.com/v1beta/openai/，关闭 Responses API。
-   完成后再关闭代理窗口。下次使用代理时先启动程序。
+   完成后再退出代理。下次使用代理时先启动程序。
 
 源码与故障排查    https://github.com/maskerJT/workbuddy_local_proxy

@@ -14,7 +14,7 @@ codesign --verify --deep --strict "dist/macos/WorkBuddy Proxy.app"
 
 脚本使用本机临时签名，未进行 Apple 公证，也不会安装或打开应用。MCP 通过同一个可执行文件的 `-image-mcp` 参数启动。
 
-应用的 `Contents/Resources/source.tar.gz` 包含 macOS 源码、测试、图标和构建脚本。解压到空目录后可重复以上步骤。增加源文件时需同步修改脚本中的 `inputs` 清单。发布版本取自 `internal/buildinfo/version_darwin.go`，构建号写在 `packaging/macos/Info.plist`。默认使用随附的 `Proxy.icns`。如需根据透明母图 `ProxyKey.png` 重新打包图标，运行 `./scripts/build-macos-icon.sh`。
+应用的 `Contents/Resources/source.tar.gz` 包含 macOS 源码、测试、图标和构建脚本。解压到空目录后可重复以上步骤。增加源文件时需同步修改脚本中的 `inputs` 清单。Mac 和 Windows 共用 `internal/buildinfo/version.go`。脚本据此生成应用的版本号和构建号。布局和交互分别由 `dashboard_layout.go` 和 `dashboard.go` 定义，Mac 使用 AppKit 渲染。默认使用随附的 `Proxy.icns`。如需根据透明母图 `ProxyKey.png` 重新打包图标，运行 `./scripts/build-macos-icon.sh`。
 
 ## 独立更新
 
