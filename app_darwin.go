@@ -73,21 +73,20 @@ type macResult struct {
 	err      error
 }
 type macDesktop struct {
-	ctx                               context.Context
-	home, exe                         string
-	activity                          sync.RWMutex
-	session                           images.Session
-	proxy                             *chat.Proxy
-	profile                           connector.Profile
-	config                            connector.State
-	nextScan                          time.Time
-	modelIndex                        int
-	notice, updateAction, afterUpdate string
-	checking, busy                    bool
-	checks                            chan string
-	updates                           chan macResult
-	workers                           sync.WaitGroup
-	last                              macDashboard
+	dashboardController
+	home, exe string
+	activity  sync.RWMutex
+
+	profile  connector.Profile
+	config   connector.State
+	nextScan time.Time
+
+	updateAction, afterUpdate string
+	busy                      bool
+
+	updates chan macResult
+	workers sync.WaitGroup
+	last    dashboardView
 }
 
 // Only the main thread and its AppKit callbacks access this pointer.
@@ -121,7 +120,8 @@ func runDesktop() {
 	exe, _ := os.Executable()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	a := &macDesktop{ctx: ctx, home: home, exe: exe, profile: macProfile(home, exe), notice: macHint, checks: make(chan string, 1), updates: make(chan macResult, 1)}
+	a := &macDesktop{dashboardController: newDashboard(ctx), home: home, exe: exe, profile: macProfile(home, exe), updates: make(chan macResult, 1)}
+	a.notice = macHint
 	images.ConfirmDesktop = macImageConsent
 	a.session.Share(true)
 	defer a.session.Share(false)
@@ -163,7 +163,12 @@ func runDesktop() {
 		}
 	}()
 	current = a
-	C.wbRun()
+	layout, err := json.Marshal(desktopLayout)
+	if err != nil {
+		warnMac("无法加载窗口布局。")
+		return
+	}
+	cText(string(layout), func(s *C.char) { C.wbRun(s) })
 	current = nil
 	cancel()
 	a.workers.Wait()
@@ -193,11 +198,7 @@ func (a *macDesktop) refresh(force bool) {
 			a.config = a.profile.Inspect(a.home, a.exe, 0)
 		}
 	}
-	d := dashboard(a.proxy.Snapshot(), a.config, images.Connected(0), a.session.Mode(), a.session.GeminiMode(), a.session.Confirmation())
-	d.ModelIndex = a.modelIndex
-	d.ModelFixed = a.proxy.ModelOverride() != ""
-	d.Notice = a.notice
-	d.Checking = a.checking
+	d := a.snapshot(a.config, images.Connected(0))
 	d.PreferAI = a.profile != connector.Standard
 	if a.updateAction != "" {
 		d.Updating = true
@@ -245,69 +246,18 @@ func (a *macDesktop) connect() {
 	a.notice = "未覆盖 " + target + "，请核对同名连接器和文件权限。"
 }
 
-// Keep the previous selection until consent. The next render restores both
-// native controls even when AppKit already toggled them before the callback.
-func (a *macDesktop) setModel(index int, fixed bool, confirm func(string, string, string) bool) {
-	if index < 0 || index >= len(macModels) {
-		return
-	}
-	selected := macModels[index]
-	target := ""
-	if fixed {
-		target = selected
-		if a.proxy.ModelOverride() == target {
-			return
-		}
-		details := "本次运行中，后续发往 " + chat.SolModel + " 和 " + chat.AstraModel + " 的对话请求都将使用 " + target + "。其他模型和生图不受影响。\n\n不同模型的 API 费用可能不同。取消勾选或重启代理后恢复跟随 WorkBuddy。"
-		if !confirm("固定使用 "+target+"？", details, "固定使用") {
-			a.notice = "已保留原来的模型设置。"
-			return
-		}
-	}
-	if !a.proxy.SetModelOverride(target) {
-		a.notice = "模型切换失败，已保留原来的设置。"
-		return
-	}
-	a.modelIndex = index
-	if fixed {
-		a.notice = "本次固定使用 " + selected + "，取消勾选或重启代理可恢复跟随。"
-	} else {
-		a.notice = "转发跟随 WorkBuddy 的选择。下拉框中的模型名仅供复制。"
-	}
-}
-
-func (a *macDesktop) setChoice(mode images.Confirmation) {
-	if a.session.Confirmation() == mode {
-		return
-	}
-	note := "每次生成图片前都会弹出确认窗口。"
-	if mode != images.AskEveryTime {
-		question, scope := "本次运行免去生图确认？", "退出或更新后恢复每次确认。"
-		note = "本次运行免确认，退出后自动恢复。"
-		if mode == images.SkipAlways {
-			question, scope = "始终免去生图确认？", "此选择保存在当前 Mac 用户下，重启后仍有效。"
-			note = "已开启始终免确认，可选择「每次确认」恢复。"
-		}
-		if !askMac(question, scope+"\n\n此选择对两个工具都有效。它们可直接向对应的 OpenAI 或 Google 服务发送完整提示词，可能产生多笔 API 费用。请只在信任调用方时开启。", "确认开启") {
-			a.notice = "已保留原来的确认方式。"
-			return
-		}
-	}
-	if a.session.SetConfirmation(mode) != nil {
-		a.notice = "偏好保存失败，本次已恢复每次确认。下次启动时请再次核对。"
-		return
-	}
-	a.notice = note
-}
-
 //export wbAction
-func wbAction(id C.int) {
+func wbAction(id, selection C.int) {
 	a := current
 	if a == nil || a.busy {
 		return
 	}
 	a.busy = true
 	defer func() { a.busy = false }()
+	if a.handleAction(int(id), int(selection), askMac, a.copy) {
+		a.refresh(true)
+		return
+	}
 	switch id {
 	case C.WBLaunch:
 		var ai C.int = 1
@@ -316,54 +266,10 @@ func wbAction(id C.int) {
 		}
 		C.wbLaunch(ai, 1)
 		a.notice = "在 WorkBuddy 中添加自定义模型。GPT 开启 Responses API，Gemini 关闭。"
-	case C.WBAddress:
-		a.copy(macEndpoint, "已复制 GPT 地址。请启用 Responses API，关闭自定义协议。")
-	case C.WBGeminiAddress:
-		a.copy(macGeminiEndpoint, "已复制 Gemini 地址。请在 WorkBuddy 新增自定义模型，填写 Google 密钥，关闭 Responses API 和自定义协议。")
-	case C.WBGeminiModel:
-		a.copy(geminiExample, "已复制 Gemini 示例模型名。其他可用的 Gemini 模型也可在 WorkBuddy 里填写。")
-	case C.WBGeminiPrompt:
-		a.copy(geminiInstruction, "已复制 Nano Banana 指令。先用 Gemini 聊一句，再粘贴并补充图片描述。")
-	case C.WBModel:
-		model := macModels[a.modelIndex]
-		a.copy(model, "已复制 "+model+"，API Key 只需在 WorkBuddy 中填写。")
-	case C.WBSelectSol, C.WBSelectAstra:
-		a.setModel(int(id-C.WBSelectSol), a.proxy.ModelOverride() != "", askMac)
-	case C.WBFixModel:
-		a.setModel(a.modelIndex, a.proxy.ModelOverride() == "", askMac)
-	case C.WBPrompt:
-		a.copy(imageInstruction, "已复制生图指令，请粘贴到 WorkBuddy 并补充图片描述。")
 	case C.WBFolder:
 		C.wbFolder()
-	case C.WBConfig:
-		config, err := images.Config(0)
-		if err != nil {
-			a.notice = "无法定位当前程序。"
-		} else {
-			a.copy(config, "已复制不含密钥的 MCP 配置，请合并到现有配置中。")
-		}
 	case C.WBConnect:
 		a.connect()
-	case C.WBShare:
-		if a.session.Mode() == images.Independent || a.session.Mode() == images.Changed || a.session.GeminiMode() == images.Changed {
-			a.session.Share(true)
-			a.notice = "已重新开启复用。请用需要生图的服务商各聊一句。"
-		} else {
-			a.session.Share(false)
-			a.notice = "对话不受影响，生图密钥已从代理内存清除。"
-		}
-	case C.WBAsk, C.WBOnce, C.WBAlways:
-		a.setChoice(images.Confirmation(id - C.WBAsk))
-	case C.WBTest:
-		if !a.checking {
-			a.checking = true
-			a.notice = "正在检测 OpenAI 和 Google，不发送密钥…"
-			go func() {
-				ctx, cancel := context.WithTimeout(a.ctx, 12*time.Second)
-				defer cancel()
-				a.checks <- a.proxy.CheckNetworks(ctx)
-			}()
-		}
 	case C.WBUpdate:
 		if a.updateAction == "" {
 			a.updateAction = "正在检查…"

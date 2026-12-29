@@ -54,7 +54,7 @@ func (a *desktop) handleUpdate(result updateResult) bool {
 		msg := fmt.Sprintf("发现新版 %s，当前为 %s。\n\n从 GitHub 的 maskerJT/workbuddy_local_proxy 下载桌面版（%.1f MB），校验后原位安装并重启。保留 MCP 路径，命令行版不变。\n\n重启会清除本次复用的密钥和临时免确认设置。现在更新吗？", r.Version, buildinfo.Version, float64(r.Size)/1e6)
 		if question(a.hwnd, msg, 0x124) == 6 {
 			a.label(updateID, "正在更新…")
-			a.notice = "正在下载 " + r.Version + " 并校验 SHA-256，关闭窗口可取消。"
+			a.notice = "正在下载 " + r.Version + " 并校验 SHA-256，退出应用可取消。"
 			a.work.Go(func() {
 				p, err := r.Prepare(a.ctx)
 				a.updates <- updateResult{prepared: p, err: err}
@@ -86,7 +86,7 @@ func (a *desktop) handleUpdate(result updateResult) bool {
 		a.notice = "已是最新正式版（" + buildinfo.Version + "）。"
 	}
 	a.updating = false
-	a.label(updateID, "检查更新")
+	a.label(updateID, a.view.UpdateAction)
 	user("EnableWindow", a.buttons[updateID], 1)
 	return false
 }

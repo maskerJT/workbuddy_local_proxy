@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
+
 	"net"
 	"net/http"
 	"os"
@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"sync"
 	"time"
+	"unsafe"
 
 	_ "workbuddy_local_proxy/internal/appicon"
 	"workbuddy_local_proxy/internal/bridge"
@@ -22,65 +23,29 @@ import (
 	"workbuddy_local_proxy/internal/upstream"
 )
 
-const (
-	appTitle       = "WorkBuddy Proxy"
-	windowClass    = "WorkBuddyLocalProxy.Desktop"
-	endpoint       = "http://127.0.0.1:8765/v1"
-	geminiEndpoint = "http://127.0.0.1:8765/gemini/v1"
-)
+const windowClass = "WorkBuddyLocalProxy.Desktop"
 
-const (
-	launchID = 101 + iota
-	addressID
-	copySolID
-	connectID
-	configID
-	shareID
-	folderID
-	testID
-	updateID
-	askID
-	onceID
-	alwaysID
-	modelPickerID
-	copyAstraID
-	geminiAddressID
-	copyFlashID
-	openaiPromptID
-	geminiPromptID
-)
-
-const (
-	probePassed = "本机自检通过"
-	probeFailed = "本机自检失败"
-)
-
-var desktopModels = [...]string{"跟随 WorkBuddy", chat.SolModel, chat.AstraModel}
+var probePassedProperty = wide("WBProbePassed")
 
 // The GUI and the chat server share typed state in this process. No browser,
 // webview, password form or endpoint for reading a key is needed.
 type desktop struct {
 	window
+	dashboardController
+	view dashboardView
 	desktopUpdate
-	activity                     sync.RWMutex
-	ctx                          context.Context
-	home, exe                    string
-	proxy                        *chat.Proxy
-	session                      images.Session
-	status                       chat.Status
-	mode, geminiMode             images.Mode
-	modelIndex                   int
-	profile                      connector.Profile
-	config                       connector.State
-	cliConnector                 bool
-	handshakes                   images.Handshakes
-	seen                         bool
-	probe                        chan error
-	probeNote                    string
-	connected, checking, running bool
-	notice                       string
-	checks                       chan string
-	stopped                      chan struct{}
+	activity     sync.RWMutex
+	home, exe    string
+	profile      connector.Profile
+	config       connector.State
+	cliConnector bool
+	handshakes   images.Handshakes
+	seen         bool
+	probe        chan error
+	probeFailed  bool
+	nextScan     time.Time
+	running      bool
+	stopped      chan struct{}
 }
 
 func runDesktop() {
@@ -113,7 +78,7 @@ func runDesktop() {
 	}
 	defer ln.Close()
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &desktop{ctx: ctx, home: home, exe: exe, running: true, checks: make(chan string, 1), stopped: make(chan struct{})}
+	a := &desktop{dashboardController: newDashboard(ctx), home: home, exe: exe, running: true, stopped: make(chan struct{})}
 	a.updates = make(chan updateResult, 1)
 	defer func() { cancel(); a.closeUpdates() }()
 	a.session.Share(true)
@@ -147,13 +112,10 @@ func runDesktop() {
 	go func() { defer close(a.stopped); _ = server.Serve(ln) }()
 	a.profile = connector.Detect(a.home)
 	a.config, a.cliConnector = a.inspect(a.profile)
-	a.mode, a.geminiMode = a.session.Mode(), a.session.GeminiMode()
-	a.status = a.proxy.Snapshot()
 	a.handshakes = images.WatchHandshakes(0)
 	defer a.handshakes.Close()
-	a.connected = images.Connected(0)
-	a.seen = a.connected
-	a.notice = "本机直连 · 支持系统 TUN。最小化可继续运行，关闭窗口退出。"
+	a.seen = images.Connected(0)
+	a.notice = "本机直连 · 关闭窗口后继续运行，右键托盘图标或按 Ctrl+Q 退出。"
 	if restarted {
 		a.previousDigest = os.Args[3]
 		a.notice = "已更新至 " + buildinfo.Version + "。用对应模型聊一句即可复用密钥。"
@@ -192,7 +154,7 @@ func (a *desktop) inspect(profile connector.Profile) (state connector.State, cli
 	return state, false
 }
 
-func (a *desktop) connect(manual bool) {
+func (a *desktop) connect() {
 	if a.probe != nil {
 		return
 	}
@@ -209,29 +171,26 @@ func (a *desktop) connect(manual bool) {
 			return
 		}
 	}
-	a.probeNote = ""
+	a.probeFailed = false
+	user("RemovePropW", a.hwnd, uintptr(unsafe.Pointer(probePassedProperty)))
 	a.profile = profile
 	a.config, a.cliConnector = a.inspect(profile)
 	target := profile.RelativePath()
 	switch a.config {
 	case connector.Missing:
-		if question(a.hwnd, "要给 WorkBuddy 添加本机生图工具吗？\n\n在当前用户的 "+target+" 中新增 openai-images，提供 OpenAI 和 Gemini（Nano Banana）两个工具。配置不含密钥，已有连接器不会被覆盖。\n\nApp 默认在内存中分别复用两家的聊天密钥，可随时关闭。主页的生图确认选项对两家都生效。", 0x24) != 6 {
+		if question(a.hwnd, "要给 WorkBuddy 添加本机生图工具吗？\n\n在当前用户的 "+target+" 中新增 openai-images，提供 OpenAI 和 Gemini（Nano Banana）两个工具。配置不含密钥，已有连接器不会被覆盖。", 0x124) != 6 {
 			a.notice = "未添加连接器。稍后可以点击「接入生图」。"
 			return
 		}
 		a.config = profile.Register(a.home, a.exe, 0)
 		if a.config == connector.Ready {
-			a.notice = "已写入 " + target + "。若未生效，请重启 WorkBuddy。"
+			a.notice = "已添加到 " + target + "，请在 WorkBuddy 中信任并启用。"
 			return
 		}
 	case connector.Ready:
-		if manual {
-			a.notice = "正在本机检查 MCP 握手和工具列表，不发送密钥。"
-			a.probe = make(chan error, 1)
-			go func(result chan<- error) { result <- checkImageMCP(a.ctx) }(a.probe)
-		} else {
-			a.notice = "已核对 " + target + "，可点「检测 MCP」自检。"
-		}
+		a.notice = "正在本机检查 MCP 握手和工具列表，不发送密钥。"
+		a.probe = make(chan error, 1)
+		go func(result chan<- error) { result <- checkImageMCP(a.ctx) }(a.probe)
 		return
 	}
 	a.notice = "已保留 " + target + "。请核对同名连接器及文件权限。"
@@ -243,106 +202,43 @@ func (a *desktop) launch(manual bool) {
 	}
 }
 
-// Selecting the first item immediately restores the client's routing. All
-// other choices require explicit confirmation, including a change of pin.
-func (a *desktop) chooseModel() {
-	index := int(user("SendMessageW", a.modelPicker, 0x147, 0, 0)) // CB_GETCURSEL
-	if index < 0 || index >= len(desktopModels) || index == a.modelIndex {
-		return
-	}
-	if index == 0 {
-		a.proxy.SetModelOverride("")
-		a.modelIndex = 0
-		a.notice = "GPT 已恢复跟随 WorkBuddy 的模型选择。"
-		return
-	}
-	model := desktopModels[index]
-	msg := "本次运行固定使用 " + model + " 吗？\n\n发往 " + chat.SolModel + " 和 " + chat.AstraModel + " 的后续对话请求都将使用所选模型，API 费用可能变化。Gemini、其他模型和生图不受影响。\n\n选择「跟随 WorkBuddy」或重启代理即可恢复。"
-	if question(a.hwnd, msg, 0x134) != 6 || !a.proxy.SetModelOverride(model) {
-		user("SendMessageW", a.modelPicker, 0x14e, uintptr(a.modelIndex), 0) // CB_SETCURSEL
-		a.notice = "已保留原来的模型设置。"
-		return
-	}
-	a.modelIndex = index
-	a.notice = "本次固定使用 " + model + "。选「跟随 WorkBuddy」即可恢复。"
-}
-
 func (a *desktop) clicked(id int) {
+	if user("IsWindowEnabled", a.hwnd) == 0 {
+		return
+	}
+	confirm := func(title, details, _ string) bool {
+		return question(a.hwnd, title+"\n\n"+details, 0x134) == 6
+	}
 	switch id {
-	case askID, onceID, alwaysID:
-		a.chooseConfirmation(id)
 	case updateID:
 		a.checkUpdate()
 	case launchID:
 		a.launch(true)
-	case addressID:
-		a.copy(endpoint, "已复制 GPT 地址。开启 Responses API，关闭自定义协议。")
-	case geminiAddressID:
-		a.copy(geminiEndpoint, "已复制 Gemini 地址。填 Google 密钥和 gemini- 开头的模型名。")
-	case copyFlashID:
-		a.copy(geminiExample, "已复制 "+geminiExample+"。请在 WorkBuddy 中填写 Google API Key。")
-	case openaiPromptID:
-		a.copy(imageInstruction, "已复制 OpenAI 生图指令。请粘贴到 WorkBuddy 并补充图片描述。")
-	case geminiPromptID:
-		a.copy(geminiInstruction, "指令已复制。先用 Gemini 聊一句，再粘贴并补充图片描述。")
-	case copySolID, copyAstraID:
-		model := chat.SolModel
-		if id == copyAstraID {
-			model = chat.AstraModel
-		}
-		a.copy(model, "已复制 "+model+"。API Key 只需在 WorkBuddy 中填写。")
-	case modelPickerID:
-		a.chooseModel()
-	case configID:
-		config, err := images.Config(0)
-		if err != nil {
-			a.notice = "无法定位本机程序。"
-			break
-		}
-		a.copy(config, "已复制 JSON。请在「添加 MCP 服务器」中合并，保留原有配置。")
-	case shareID:
-		mode, google := a.session.Mode(), a.session.GeminiMode()
-		switch {
-		case mode == images.Changed || google == images.Changed:
-			switch question(a.hwnd, "检测到聊天密钥变更。请核对账号，再决定是否重置两家的密钥复用。\n\n是　清空本次复用的所有密钥，再分别通过对话复用\n否　清空并关闭复用\n取消　保持现状", 0x223) {
-			case 6:
-				a.session.Share(true)
-				a.notice = "已重置复用。请用所需的自定义模型重新对话一次。"
-			case 7:
-				a.session.Share(false)
-				a.notice = "已清除两家的会话密钥，关闭复用。"
-			}
-		case mode == images.Independent:
-			a.session.Share(true)
-			a.notice = "已开启复用。请用所需的 GPT 或 Gemini 模型正常对话一次。"
-		default:
-			a.session.Share(false)
-			a.notice = "已清除两家的会话密钥，关闭复用。"
-		}
 	case connectID:
-		a.connect(true)
+		a.connect()
 	case folderID:
 		if !openFolder(a.home) {
-			a.notice = "尚无图片。首张图片会保存到用户目录的 WorkBuddy Images。"
+			a.notice = "无法打开 WorkBuddy Images 文件夹。"
 		}
-	case testID:
-		if a.checking {
-			return
+	default:
+		index := a.modelIndex
+		if id == modelPickerID {
+			index = int(user("SendMessageW", a.modelPicker, 0x147, 0, 0)) // CB_GETCURSEL
+			if index == a.modelIndex {
+				return
+			}
 		}
-		a.checking = true
-		a.notice = "正在检测 OpenAI 和 Google 网络连接，不发送密钥…"
-		go func() {
-			ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
-			defer cancel()
-			a.checks <- a.proxy.CheckNetworks(ctx)
-		}()
+		a.handleAction(id, index, confirm, a.copy)
 	}
 	a.refresh(true)
 }
 
 func (a *desktop) refresh(force bool) {
 	// MessageBox runs a nested message loop. Do not start a second dialog.
-	if a.updating && user("IsWindowEnabled", a.hwnd) != 0 {
+	if user("IsWindowEnabled", a.hwnd) == 0 {
+		return
+	}
+	if a.updating {
 		select {
 		case result := <-a.updates:
 			if a.handleUpdate(result) {
@@ -366,10 +262,10 @@ func (a *desktop) refresh(force bool) {
 		case a.config != connector.Ready:
 			a.notice = "配置已变动，请核对 openai-images 的程序路径。"
 		case err != nil:
-			a.probeNote = probeFailed
+			a.probeFailed = true
 			a.notice = err.Error()
 		default:
-			a.probeNote = probePassed
+			user("SetPropW", a.hwnd, uintptr(unsafe.Pointer(probePassedProperty)), 1)
 			if a.cliConnector {
 				a.notice = "桌面版自检通过。未验证连接器指向的命令行版本。"
 			} else {
@@ -388,137 +284,61 @@ func (a *desktop) refresh(force bool) {
 		}
 	default:
 	}
-	status, connected := a.proxy.Snapshot(), images.Connected(0)
-	mode, google := a.session.Mode(), a.session.GeminiMode()
-	if !a.seen && (connected || a.handshakes.Seen()) {
-		a.seen = true
-		force = true
+	if force || time.Now().After(a.nextScan) {
+		a.nextScan = time.Now().Add(5 * time.Second)
+		state, cli := a.inspect(a.profile)
+		if state != a.config || a.cliConnector != cli {
+			a.probeFailed = false
+			user("RemovePropW", a.hwnd, uintptr(unsafe.Pointer(probePassedProperty)))
+		}
+		a.config, a.cliConnector = state, cli
 	}
-	if !force && a.status == status && a.mode == mode && a.geminiMode == google && a.connected == connected {
+	connected := images.Connected(0)
+	a.seen = a.seen || connected || a.handshakes.Seen()
+	d := a.snapshot(a.config, connected)
+	a.windowsStatus(&d, connected)
+	if !force && a.view == d {
 		return
 	}
-	a.status, a.mode, a.geminiMode, a.connected = status, mode, google, connected
-	a.label(shareID, shareAction(mode, google))
-	a.syncConfirmation()
-	switch {
-	case a.probe != nil:
-		a.label(connectID, "检测中…")
-	case a.probeNote == probePassed:
-		a.label(connectID, "再次检测")
-	case a.config == connector.Ready:
-		a.label(connectID, "检测 MCP")
-	case a.config == connector.Missing && !connected:
-		a.label(connectID, "接入生图")
-	default:
-		a.label(connectID, "检查配置")
-	}
+	a.view = d
+	a.label(shareID, d.ShareAction)
+	a.label(connectID, d.ConfigAction)
+	a.label(testID, d.TestAction)
+	user("EnableWindow", a.buttons[testID], boolWord(!d.Checking))
+	user("EnableWindow", a.buttons[connectID], boolWord(a.probe == nil))
+	a.syncChoices()
 	a.repaint()
 }
 
-func (a *desktop) chatInfo() (string, string) {
-	s := a.status
+// Keep the short-lived Windows MCP handshake and old CLI registration hints
+// without introducing a second dashboard or a different connection button.
+func (a *desktop) windowsStatus(d *dashboardView, connected bool) {
 	if !a.running {
-		return "已停止", "本机服务已停止，请退出后重新打开。"
+		d.Healthy = false
+		d.Chat = "已停止"
+		d.Summary = "本机服务已停止，请退出后重新打开。"
 	}
-	last := "等待对话"
-	if s.LastStatus != 0 {
-		last = fmt.Sprintf("HTTP %d", s.LastStatus)
-		switch s.LastKind {
-		case "gemini", "gemini_probe", "gemini_models":
-			last = "Gemini " + last
-		case "responses", "probe", "models":
-			last = "OpenAI " + last
-		}
+	if a.probe != nil {
+		d.ConfigAction = "检测中…"
 	}
-	label := "代理运行中"
-	if s.LastIssue != "" {
-		label = "请检查"
-		switch s.LastStatus {
-		case 401, 403:
-			last += "  请核对密钥与权限"
-		case 429:
-			last += "  请检查额度或限流"
-		case 502:
-			last += "  请检查网络或 TUN"
-		default:
-			last += "  请检查模型设置"
-		}
+	if connected {
+		d.MCP = "已连接"
+	} else if a.config == connector.Ready && a.seen {
+		d.MCP = "已握手"
 	}
-	return label, fmt.Sprintf("已转发 %d 次    ·    已修正 %d 次    ·    %s", s.Requests, s.Patched, last)
-}
-
-func shareAction(openai, gemini images.Mode) string {
 	switch {
-	case openai == images.Changed || gemini == images.Changed:
-		return "重置复用"
-	case openai == images.Independent:
-		return "开启复用"
-	default:
-		return "关闭复用"
-	}
-}
-
-func reuseText(mode images.Mode) string {
-	switch mode {
-	case images.Shared:
-		return "正在复用"
-	case images.Changed:
-		return "密钥已变更"
-	case images.Waiting:
-		return "待复用"
-	default:
-		return "复用关闭"
-	}
-}
-
-func (a *desktop) imageInfo() (string, string) {
-	state := "已配置"
-	switch {
-	case a.connected:
-		state = "已连接"
-	case a.config == connector.Unavailable || a.config == connector.Conflict:
-		state = "请核对配置"
-	case a.config == connector.Missing:
-		state = "待接入"
-	case a.seen:
-		state = "已握手"
-	}
-	if a.mode == images.Independent && a.geminiMode == images.Independent {
-		return state, "已关闭复用。OpenAI 需独立生图凭据，Gemini 生图暂停。"
-	}
-	hint := "按所选工具消耗对应 API 额度"
-	switch {
-	case a.mode == images.Changed || a.geminiMode == images.Changed:
-		hint = "核对账号后可重置复用"
-	case a.mode == images.Waiting || a.geminiMode == images.Waiting:
-		hint = "用对应模型聊一句即可复用"
-	}
-	return state, "OpenAI " + reuseText(a.mode) + "    ·    Gemini " + reuseText(a.geminiMode) + "    ·    " + hint
-}
-
-func (a *desktop) imageHint() string {
-	switch {
-	case a.config == connector.Conflict:
-		return "请核对 openai-images 的程序路径、启动参数和启用状态。"
-	case a.config == connector.Unavailable:
-		return "无法读取 MCP 配置，请检查文件格式和访问权限。"
-	case a.probeNote == probeFailed:
-		return "本机自检失败，请重新检测并核对 openai-images 的程序路径。"
+	case a.probeFailed:
+		d.Tip = "本机自检失败，请检查 openai-images 的程序路径和启动参数。"
 	case a.cliConnector:
-		return "连接器使用命令行版。若缺少 Gemini，请同步更新或复制配置改用桌面版。"
-	case a.connected:
-		return "openai_generate_image   /   gemini_generate_image（Nano Banana）"
-	case a.config == connector.Missing:
-		return "请点「接入生图」，在 WorkBuddy 中信任并启用 openai-images。"
-	case a.seen:
-		return "按需连接 openai_generate_image 或 gemini_generate_image。"
-	case a.probeNote == probePassed:
-		return "本机自检通过。请在 WorkBuddy 重连 openai-images，启用两个工具。"
-	default:
-		path := a.profile.RelativePath()
-		if path != "" {
-			path += "  ·  "
-		}
-		return path + "在 WorkBuddy 启用 openai-images，升级后请重连。"
+		d.Tip = "连接器使用命令行版。若缺少 Gemini，请同步更新或复制配置改用桌面版。"
+	case a.config == connector.Unavailable:
+		d.Tip = "无法读取 MCP 配置，请检查文件格式和访问权限。"
 	}
+}
+
+func boolWord(b bool) uintptr {
+	if b {
+		return 1
+	}
+	return 0
 }

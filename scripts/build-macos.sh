@@ -35,10 +35,11 @@ inputs=(
     LICENSE go.mod go.sum scripts/build-macos.sh scripts/build-macos-icon.sh
     packaging/macos/{Info.plist,Proxy.icns,ProxyKey.png,README.md,Go-LICENSE}
     app_darwin.go macstate_darwin.go macstate_darwin_test.go native_darwin.m controls_darwin.h
+    dashboard.go dashboard_layout.go dashboard_test.go
     cli.go desktop_other.go desktop_workbuddy_other.go main.go providers.go proxy_port.go server.go
     cli_test.go mcp_mac_darwin_test.go outbound_test.go providers_test.go
     internal/bridge/{bridge,bridge_darwin,bridge_test}.go
-    internal/buildinfo/version_darwin.go
+    internal/buildinfo/version.go
     internal/chat/index.html
     internal/chat/{diagnose,gemini,gemini_signatures,model,probe,proxy,request,response,transform}.go
     internal/chat/{diagnose,gemini,model,probe,proxy,transform}_test.go
@@ -70,9 +71,11 @@ touch -t 200001010000 "${inputs[@]}"
 tar --format=ustar --uid 0 --gid 0 --uname root --gname wheel --no-xattrs --no-mac-metadata \
     -cf - "${inputs[@]}" | gzip -n > "$res/source.tar.gz"
 
-version=$(awk -F'"' '/^const Version = / {print $2}' internal/buildinfo/version_darwin.go)
+version=$(awk -F'"' '/^const Version = / {print $2}' internal/buildinfo/version.go)
 [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "版本号格式无效。"
 plutil -replace CFBundleShortVersionString -string "${version#v}" -o "$contents/Info.plist" packaging/macos/Info.plist
+build=$(echo "${version#v}" | awk -F. '{print $1*1000000+$2*1000+$3}')
+plutil -replace CFBundleVersion -string "$build" "$contents/Info.plist"
 plutil -lint "$contents/Info.plist"
 cat packaging/macos/Proxy.icns > "$res/Proxy.icns"
 { cat LICENSE; printf '\nGo and golang.org/x/sys\n\n'; cat packaging/macos/Go-LICENSE; } > "$res/LICENSE"

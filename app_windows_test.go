@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"workbuddy_local_proxy/internal/chat"
 	"workbuddy_local_proxy/internal/connector"
 	"workbuddy_local_proxy/internal/images"
 )
@@ -20,17 +21,16 @@ func TestMCPDisplaySeparatesHandshakeFromCredential(t *testing.T) {
 		{connector.Ready, false, false, "已配置"},
 		{connector.Ready, true, true, "已连接"},
 		{connector.Ready, true, false, "已握手"},
-		{connector.Conflict, true, false, "请核对配置"},
-		{connector.Unavailable, false, false, "请核对配置"},
+		{connector.Conflict, true, false, "核对配置"},
+		{connector.Unavailable, false, false, "核对配置"},
 	} {
-		a := desktop{config: tc.config, seen: tc.seen, connected: tc.live, mode: images.Waiting, geminiMode: images.Waiting, probeNote: probePassed}
-		state, key := a.imageInfo()
-		if state != tc.want || !strings.Contains(key, "待复用") || a.imageHint() == "" {
-			t.Errorf("waiting: %q %q, want %q", state, key, tc.want)
-		}
-		a.mode = images.Shared
-		if s, k := a.imageInfo(); s != state || !strings.Contains(k, "正在复用") {
-			t.Errorf("shared: %q %q", s, k)
+		a := desktop{config: tc.config, seen: tc.seen, running: true}
+		for _, mode := range []images.Mode{images.Waiting, images.Shared} {
+			v := dashboard(chat.Status{}, a.config, tc.live, mode, images.Waiting, images.AskEveryTime)
+			a.windowsStatus(&v, tc.live)
+			if v.MCP != tc.want || !strings.Contains(v.Mode, keyState(mode)) || v.Tip == "" {
+				t.Errorf("bad credential or handshake status %+v", v)
+			}
 		}
 	}
 }
@@ -49,7 +49,9 @@ func TestMissingLegacyMCPExecutableIsNotReady(t *testing.T) {
 		t.Fatal("CLI registration failed")
 	}
 	a.config, a.cliConnector = a.inspect(connector.Standard)
-	if a.config != connector.Ready || !a.cliConnector || !strings.Contains(a.imageHint(), "命令行") {
+	v := dashboardView{}
+	a.windowsStatus(&v, false)
+	if a.config != connector.Ready || !a.cliConnector || !strings.Contains(v.Tip, "命令行") {
 		t.Fatal("CLI connector does not warn about the independently updated Gemini tool")
 	}
 	if err := os.Remove(alias); err != nil {
@@ -60,31 +62,16 @@ func TestMissingLegacyMCPExecutableIsNotReady(t *testing.T) {
 	}
 }
 
-func TestGeminiDesktopStatus(t *testing.T) {
-	a := desktop{running: true, connected: true, config: connector.Ready}
-	a.status.LastKind, a.status.LastStatus = "gemini", 200
-	if _, note := a.chatInfo(); !strings.Contains(note, "Gemini HTTP 200") {
-		t.Errorf("last response: %q", note)
-	}
-	for _, tool := range []string{"openai_generate_image", "gemini_generate_image"} {
-		if !strings.Contains(a.imageHint(), tool) {
-			t.Errorf("connected state missing %s", tool)
-		}
-	}
+func TestFitWindowOnScaledScreens(t *testing.T) {
 	for _, tc := range []struct {
-		openai, google        images.Mode
-		action, first, second string
+		dpi           uintptr
+		width, height int
 	}{
-		{images.Waiting, images.Shared, "关闭复用", "OpenAI 待复用", "Gemini 正在复用"},
-		{images.Shared, images.Waiting, "关闭复用", "OpenAI 正在复用", "Gemini 待复用"},
-		{images.Shared, images.Changed, "重置复用", "OpenAI 正在复用", "Gemini 密钥已变更"},
-		{images.Changed, images.Shared, "重置复用", "OpenAI 密钥已变更", "Gemini 正在复用"},
-		{images.Independent, images.Independent, "开启复用", "OpenAI 需独立", "Gemini 生图暂停"},
+		{96, 1360, 690}, {120, 1354, 666}, {144, 1920, 942}, {192, 2560, 1330},
 	} {
-		a.mode, a.geminiMode = tc.openai, tc.google
-		_, note := a.imageInfo()
-		if !strings.Contains(note, tc.first) || !strings.Contains(note, tc.second) || shareAction(tc.openai, tc.google) != tc.action {
-			t.Errorf("unexpected session status for %+v: %q", tc, note)
+		d := fitDPI(tc.dpi, tc.width, tc.height)
+		if d > tc.dpi || int(d)*desktopLayout.Window.W > 96*tc.width || int(d)*desktopLayout.Window.H > 96*tc.height {
+			t.Fatal(tc, d)
 		}
 	}
 }

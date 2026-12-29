@@ -7,7 +7,6 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-	"workbuddy_local_proxy/internal/connector"
 	"workbuddy_local_proxy/internal/update"
 )
 
@@ -57,8 +56,12 @@ type windowClassEx struct {
 	smallIcon                           uintptr
 }
 type window struct {
+	tray
+	symbolFont                uintptr
+	highContrast              bool
+	rowBrush                  uintptr
 	hwnd, dpi, instance, icon uintptr
-	fonts                     [4]uintptr
+	fonts                     [6]uintptr
 	buttons                   map[int]uintptr
 	modelPicker               uintptr
 }
@@ -92,6 +95,9 @@ func openFolder(home string) bool {
 		return false
 	}
 	path := filepath.Join(home, "WorkBuddy Images")
+	if err := os.Mkdir(path, 0700); err != nil && !os.IsExist(err) {
+		return false
+	}
 	if st, err := os.Lstat(path); err != nil || !st.IsDir() {
 		return false
 	}
@@ -132,15 +138,25 @@ func (a *desktop) copy(s, success string) {
 	}
 }
 
-const (
-	clientW, clientH = 646, 565
-	gptRow           = 141
-	modelRow         = 182
-	geminiRow        = 223
-	promptRow        = 314
-	consentRow       = 396
-	imageRow         = 440
-)
+// Use the system DPI unless the desktop (e.g. 1366x768 at 125%) would
+// clip the bottom controls. Fit the entire content inside the work area.
+func fitDPI(dpi uintptr, workWidth, workHeight int) uintptr {
+	size := desktopLayout.Window
+	if workWidth <= 0 || workHeight <= 0 {
+		return dpi
+	}
+	return min(dpi, uintptr(max(1, 96*workWidth/size.W)), uintptr(max(1, 96*workHeight/size.H)))
+}
+
+func highContrastEnabled() bool {
+	type contrast struct {
+		size, flags uint32
+		scheme      uintptr
+	}
+	var info contrast
+	info.size = uint32(unsafe.Sizeof(info))
+	return user("SystemParametersInfoW", 0x42, uintptr(info.size), uintptr(unsafe.Pointer(&info)), 0) != 0 && info.flags&1 != 0
+}
 
 func (w *window) px(v int) uintptr { return uintptr((v*int(w.dpi) + 48) / 96) }
 func (w *window) repaint()         { user("InvalidateRect", w.hwnd, 0, 0) }
@@ -151,15 +167,16 @@ func (w *window) label(id int, s string) {
 }
 
 func (w *window) createModelPicker() bool {
-	// CBS_DROPDOWNLIST, with room for all three choices when expanded.
+	// CBS_DROPDOWNLIST, with room for both choices when expanded.
+	f := desktopLayout.Picker
 	class := wide("COMBOBOX")
 	w.modelPicker = user("CreateWindowExW", 0, uintptr(unsafe.Pointer(class)), 0, 0x50010003,
-		w.px(124), w.px(modelRow+4), w.px(212), w.px(116), w.hwnd, modelPickerID, w.instance, 0)
+		w.px(f.X), w.px(f.Y), w.px(f.W), w.px(100), w.hwnd, modelPickerID, w.instance, 0)
 	runtime.KeepAlive(class)
 	if w.modelPicker == 0 {
 		return false
 	}
-	user("SendMessageW", w.modelPicker, 0x30, w.fonts[0], 1) // WM_SETFONT
+	user("SendMessageW", w.modelPicker, 0x30, w.fonts[4], 1) // WM_SETFONT
 	for i, model := range desktopModels {
 		name := wide(model)
 		index := user("SendMessageW", w.modelPicker, 0x143, 0, uintptr(unsafe.Pointer(name))) // CB_ADDSTRING
@@ -171,6 +188,59 @@ func (w *window) createModelPicker() bool {
 	return user("SendMessageW", w.modelPicker, 0x14e, 0, 0) == 0 // CB_SETCURSEL
 }
 
+func (w *window) addButton(id int, f frame, text string, style uintptr) bool {
+	class, title := wide("BUTTON"), wide(text)
+	h := user("CreateWindowExW", 0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)),
+		style|0x50010000, w.px(f.X), w.px(f.Y), w.px(f.X+f.W)-w.px(f.X), w.px(f.Y+f.H)-w.px(f.Y), w.hwnd, uintptr(id), w.instance, 0)
+	runtime.KeepAlive(class)
+	runtime.KeepAlive(title)
+	if h == 0 {
+		return false
+	}
+	w.buttons[id] = h
+	user("SendMessageW", h, 0x30, w.fonts[0], 1)
+	return true
+}
+
+func (w *window) createControls() bool {
+	l := desktopLayout
+	w.buttons = make(map[int]uintptr)
+	style := uintptr(11) // BS_OWNERDRAW
+	if w.highContrast {
+		style = 0
+	}
+	for _, b := range l.Buttons {
+		switch b.ID {
+		case copyModelID:
+			// Native checkbox state follows explicit consent, never the click itself.
+			if !w.createModelPicker() || !w.addButton(fixModelID, l.Fix, l.FixText, 2) {
+				return false
+			}
+		case connectID:
+			// Three native radio buttons on one continuous track.
+			row := l.Segments
+			for i, text := range l.Choices {
+				left, right := (row.W*i+1)/3, (row.W*(i+1)+1)/3
+				radio := uintptr(4)
+				if i == 0 {
+					radio |= 0x20000
+				} // WS_GROUP
+				if !w.addButton(askID+i, frame{row.X + left, row.Y, right - left, row.H}, text, radio) {
+					return false
+				}
+			}
+		}
+		buttonStyle := style
+		if b.ID == connectID {
+			buttonStyle |= 0x20000
+		}
+		if !w.addButton(b.ID, b.Frame, b.Text, buttonStyle) {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *desktop) runWindow() bool {
 	a.instance = kernel("GetModuleHandleW", 0)
 	screen := user("GetDC", 0)
@@ -179,12 +249,18 @@ func (a *desktop) runWindow() bool {
 	if a.dpi < 72 {
 		a.dpi = 96
 	}
-	// Load separate sizes for the title bar, taskbar and 44-DIP dashboard.
+	const style = 0x02ca0000 // WS_CLIPCHILDREN | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+	var borders, work rect
+	user("AdjustWindowRect", uintptr(unsafe.Pointer(&borders)), style, 0)
+	user("SystemParametersInfoW", 0x30, 0, uintptr(unsafe.Pointer(&work)), 0)
+	a.dpi = fitDPI(a.dpi, int(work.right-work.left-borders.right+borders.left), int(work.bottom-work.top-borders.bottom+borders.top))
+	a.highContrast = highContrastEnabled()
+	// Load separate sizes for the title bar, taskbar and dashboard.
 	// LR_SHARED would reuse the first size loaded for the same resource ID.
 	loadIcon := func(size uintptr) uintptr {
 		return user("LoadImageW", a.instance, 1, 1, size, size, 0) // group 1, IMAGE_ICON
 	}
-	a.icon = loadIcon(a.px(44))
+	a.icon = loadIcon(a.px(desktopLayout.Icon.W))
 	defer user("DestroyIcon", a.icon)
 	cls := windowClassEx{
 		instance: a.instance, name: wide(windowClass), proc: windows.NewCallback(a.dispatch),
@@ -199,12 +275,8 @@ func (a *desktop) runWindow() bool {
 		return false
 	}
 	defer user("UnregisterClassW", uintptr(unsafe.Pointer(cls.name)), a.instance)
-	const style = 0x02ca0000 // WS_CLIPCHILDREN | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-	size := rect{right: int32(a.px(clientW)), bottom: int32(a.px(clientH))}
-	user("AdjustWindowRect", uintptr(unsafe.Pointer(&size)), style, 0)
-	width, height := uintptr(size.right-size.left), uintptr(size.bottom-size.top)
-	var work rect
-	user("SystemParametersInfoW", 0x30, 0, uintptr(unsafe.Pointer(&work)), 0)
+	width := a.px(desktopLayout.Window.W) + uintptr(borders.right-borders.left)
+	height := a.px(desktopLayout.Window.H) + uintptr(borders.bottom-borders.top)
 	x := int(work.left) + max(0, (int(work.right-work.left)-int(width))/2)
 	y := int(work.top) + max(0, (int(work.bottom-work.top)-int(height))/2)
 	title := wide(appTitle)
@@ -215,66 +287,33 @@ func (a *desktop) runWindow() bool {
 	if a.hwnd == 0 {
 		return false
 	}
-	for i, pt := range []int{14, 16, 18, 24} {
+	for i, pt := range []int{13, 14, 18, 24, 14, 12} {
 		weight := uintptr(400)
-		if i >= 2 {
+		if i == 2 || i == 3 {
 			weight = 600
 		}
 		face := wide("Microsoft YaHei UI")
+		if i == 4 {
+			face = wide("Consolas")
+		}
 		a.fonts[i] = gdi("CreateFontW", -a.px(pt), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(face)))
 		runtime.KeepAlive(face)
 		defer gdi("DeleteObject", a.fonts[i])
 	}
-	a.buttons = make(map[int]uintptr)
-	buttonClass := wide("BUTTON")
-	for _, b := range []struct {
-		id, x, y, width int
-		text            string
-	}{
-		{updateID, 317, 26, 122, "检查更新"},
-		{launchID, 452, 26, 168, "打开 WorkBuddy"},
-		{addressID, 491, gptRow, 102, "复制地址"},
-		{copySolID, 364, modelRow, 102, "复制 Sol"},
-		{copyAstraID, 480, modelRow, 113, "复制 Astra"},
-		{geminiAddressID, 364, geminiRow, 102, "复制地址"},
-		{copyFlashID, 480, geminiRow, 113, "复制 Flash"},
-		{openaiPromptID, 157, promptRow, 132, "复制 OpenAI 指令"},
-		{geminiPromptID, 299, promptRow, 167, "复制 Nano Banana 指令"},
-		{askID, 164, consentRow, 125, "每次确认"},
-		{onceID, 310, consentRow, 131, "本次免确认"},
-		{alwaysID, 464, consentRow, 133, "始终免确认"},
-		{connectID, 52, imageRow, 116, "接入生图"},
-		{configID, 180, imageRow, 116, "复制配置"},
-		{shareID, 308, imageRow, 116, "关闭复用"},
-		{folderID, 436, imageRow, 157, "打开图片文件夹"},
-		{testID, 499, 508, 121, "检测网络"},
-	} {
-		style := uintptr(0x50010000)
-		if b.id == copySolID {
-			if !a.createModelPicker() {
-				user("DestroyWindow", a.hwnd)
-				return false
-			}
-		}
-		if b.id >= askID && b.id <= alwaysID {
-			style |= 4
-		} // BS_RADIOBUTTON, selected after consent
-		if b.id == askID || b.id == connectID {
-			style |= 0x20000
-		} // WS_GROUP
-		str := wide(b.text)
-		h := user("CreateWindowExW", 0, uintptr(unsafe.Pointer(buttonClass)), uintptr(unsafe.Pointer(str)),
-			style, a.px(b.x), a.px(b.y), a.px(b.width), a.px(34), a.hwnd, uintptr(b.id), a.instance, 0)
-		runtime.KeepAlive(str)
-		if h == 0 {
-			user("DestroyWindow", a.hwnd)
-			return false
-		}
-		a.buttons[b.id] = h
-		user("SendMessageW", h, 0x30, a.fonts[0], 1)
+	a.symbolFont = a.makeSymbolFont()
+	if a.symbolFont != 0 {
+		defer gdi("DeleteObject", a.symbolFont)
 	}
-	runtime.KeepAlive(buttonClass)
-	a.syncConfirmation()
+	a.rowBrush = gdi("CreateSolidBrush", colorRef(surface))
+	defer gdi("DeleteObject", a.rowBrush)
+	if !a.createControls() {
+		user("DestroyWindow", a.hwnd)
+		return false
+	}
+	if !a.installTray() {
+		a.notice = "系统托盘不可用。最小化可继续运行，关闭窗口将退出。"
+	}
+	a.refresh(true)
 	user("ShowWindow", a.hwnd, 5)
 	user("UpdateWindow", a.hwnd)
 	if a.previousDigest != "" {
@@ -288,6 +327,10 @@ func (a *desktop) runWindow() bool {
 		if result <= 0 {
 			return result == 0
 		}
+		if m.id == 0x100 && m.w == 'Q' && user("GetKeyState", 0x11)&0x8000 != 0 {
+			a.quitDesktop()
+			continue
+		}
 		if user("IsDialogMessageW", a.hwnd, uintptr(unsafe.Pointer(&m))) == 0 {
 			user("TranslateMessage", uintptr(unsafe.Pointer(&m)))
 			user("DispatchMessageW", uintptr(unsafe.Pointer(&m)))
@@ -296,11 +339,21 @@ func (a *desktop) runWindow() bool {
 }
 
 func (a *desktop) dispatch(hwnd, msg, wp, lp uintptr) uintptr {
+	if a.trayMessage(hwnd, msg, wp, lp) {
+		return 0
+	}
 	switch msg {
-	case 0x8001: // Start the client only after the one-time registration decision.
-		if a.config == connector.Missing && !a.connected {
-			a.connect(false)
+	case 0x2b: // WM_DRAWITEM
+		if !a.highContrast && a.drawButton(lp) {
+			return 1
 		}
+		return user("DefWindowProcW", hwnd, msg, wp, lp)
+	case 0x4e: // WM_NOTIFY
+		if !a.highContrast && a.drawSegment(wp, lp) {
+			return 4
+		}
+		return user("DefWindowProcW", hwnd, msg, wp, lp)
+	case 0x8001: // Launch independently of the optional MCP registration action.
 		a.launch(false)
 		a.refresh(true)
 	case 0x0111: // WM_COMMAND
@@ -317,7 +370,12 @@ func (a *desktop) dispatch(hwnd, msg, wp, lp uintptr) uintptr {
 	case 0x0113:
 		a.refresh(false)
 	case 0x135, 0x138: // WM_CTLCOLORBTN / WM_CTLCOLORSTATIC
-		if lp != 0 && (lp == a.buttons[askID] || lp == a.buttons[onceID] || lp == a.buttons[alwaysID]) {
+		if !a.highContrast && lp != 0 && lp == a.buttons[fixModelID] {
+			gdi("SetBkColor", wp, colorRef(surface))
+			gdi("SetTextColor", wp, colorRef(ink))
+			return a.rowBrush
+		}
+		if !a.highContrast && lp != 0 && (lp == a.buttons[askID] || lp == a.buttons[onceID] || lp == a.buttons[alwaysID]) {
 			gdi("SetBkColor", wp, colorRef(white))
 			return gdi("GetStockObject", 0)
 		}

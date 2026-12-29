@@ -3,9 +3,6 @@ package main
 import (
 	"runtime"
 	"unsafe"
-
-	"workbuddy_local_proxy/internal/buildinfo"
-	"workbuddy_local_proxy/internal/connector"
 )
 
 // Coordinates below are logical pixels at 96 DPI. Render one frame offscreen;
@@ -16,8 +13,8 @@ type canvas struct {
 }
 
 const (
-	ink     = 0x172f3d
-	muted   = 0x4b6371
+	ink     = 0x152f3e
+	muted   = 0x526a79
 	teal    = 0x086d63
 	surface = 0xf2f6f7
 	white   = 0xffffff
@@ -30,23 +27,79 @@ func (c canvas) box(x, y, w, h, r int, color uintptr) {
 	gdi("RoundRect", c.dc, c.px(x), c.px(y), c.px(x+w), c.px(y+h), c.px(r*2), c.px(r*2))
 	gdi("SelectObject", c.dc, old)
 }
-func (c canvas) text(x, y, w, h, style int, color uintptr, text string) {
-	bounds := rect{int32(c.px(x)), int32(c.px(y)), int32(c.px(x + w)), int32(c.px(y + h))}
+func (c canvas) label(f frame, style int, color uintptr, text string) {
+	c.drawText(f, style, color, text, 0x8824) // single line, vertically centered, ellipsis, no accelerators
+}
+
+func (c canvas) drawText(f frame, style int, color uintptr, text string, flags uintptr) {
+	bounds := rect{int32(c.px(f.X)), int32(c.px(f.Y)), int32(c.px(f.X + f.W)), int32(c.px(f.Y + f.H))}
 	ptr := wide(text)
 	gdi("SelectObject", c.dc, c.fonts[style])
 	gdi("SetTextColor", c.dc, colorRef(color))
-	// DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX
-	user("DrawTextW", c.dc, uintptr(unsafe.Pointer(ptr)), ^uintptr(0), uintptr(unsafe.Pointer(&bounds)), 0x8824)
+	user("DrawTextW", c.dc, uintptr(unsafe.Pointer(ptr)), ^uintptr(0), uintptr(unsafe.Pointer(&bounds)), flags)
 	runtime.KeepAlive(ptr)
 }
-func (c canvas) pill(y int, s string, ok bool) {
-	bg, fg := uintptr(0xffefd6), uintptr(0x85520f)
+
+func (c canvas) fill(f frame, r int, color uintptr) {
+	c.box(f.X, f.Y, f.W, f.H, r, color)
+}
+func (c canvas) pill(f frame, s string, ok bool) {
+	bg, fg := uintptr(0xfff1da), uintptr(0x85520f)
 	if ok {
-		bg, fg = 0xe0f5ef, teal
+		bg, fg = 0xdff5ee, teal
 	}
-	c.box(480, y, 113, 28, 14, bg)
-	c.box(493, y+10, 8, 8, 4, fg)
-	c.text(508, y, 82, 28, 0, fg, s)
+	c.fill(f, 14, bg)
+	c.drawText(f, 0, fg, "●  "+s, 0x8825)
+}
+
+func (c canvas) row(f frame, title, value string) {
+	c.fill(f, 8, surface)
+	c.label(frame{f.X + 14, f.Y, 62, f.H}, 0, muted, title)
+	if value != "" {
+		c.label(frame{f.X + 81, f.Y, f.W - 88, f.H}, 4, ink, value)
+	}
+}
+
+func (a *desktop) drawPanel(c canvas) {
+	l, d := desktopLayout, a.view
+	c.box(0, 0, l.Window.W+1, l.Window.H+1, 0, surface)
+	user("DrawIconEx", c.dc, c.px(l.Icon.X), c.px(l.Icon.Y), a.icon, c.px(l.Icon.W), c.px(l.Icon.H), 0, 0, 3)
+	c.label(l.Title, 3, ink, appTitle)
+	c.label(l.Version, 0, muted, "本地工作台    /    "+d.Version)
+	c.fill(l.Chat, 17, white)
+	c.label(l.ChatTitle, 2, ink, l.ChatText)
+	c.pill(l.ChatBadge, d.Chat, d.Healthy)
+	c.label(l.Summary, 1, muted, d.Summary)
+	c.row(l.GPT, l.RowLabels[0], d.Address)
+	c.row(l.Model, l.RowLabels[1], "")
+	color := uintptr(muted)
+	if d.ModelFixed {
+		color = teal
+	}
+	c.drawText(l.ModelHint, 5, color, d.ModelHint, 0x8826) // right aligned
+	c.row(l.Gemini, l.RowLabels[2], d.GeminiAddress)
+	c.label(l.Protocol, 0, muted, l.ProtocolText)
+	c.fill(l.Images, 17, white)
+	c.label(l.ImageTitle, 2, ink, l.ImageText)
+	c.pill(l.ImageBadge, d.MCP, d.Ready)
+	c.label(l.Mode, 1, muted, d.Mode)
+	color = teal
+	if a.probeFailed {
+		color = 0x9b3718
+	}
+	c.label(l.Tip, 1, color, d.Tip)
+	c.label(l.Consent, 1, ink, l.ConsentText)
+	// Measure with the same font and wrapping as the visible two-line footer.
+	r := rect{right: int32(c.px(l.Notice.W))}
+	ptr := wide(d.Notice)
+	gdi("SelectObject", c.dc, c.fonts[0])
+	user("DrawTextW", c.dc, uintptr(unsafe.Pointer(ptr)), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0xc10)
+	runtime.KeepAlive(ptr)
+	note := l.Notice
+	if r.bottom > 0 {
+		note.Y += max(0, (note.H-int(r.bottom)*96/int(c.dpi))/2)
+	}
+	c.drawText(note, 0, muted, d.Notice, 0x8810)
 }
 
 func (a *desktop) paint(hwnd uintptr) {
@@ -59,48 +112,13 @@ func (a *desktop) paint(hwnd uintptr) {
 	}
 	dc := user("BeginPaint", hwnd, uintptr(unsafe.Pointer(&ps)))
 	defer user("EndPaint", hwnd, uintptr(unsafe.Pointer(&ps)))
-	w, h := a.px(clientW), a.px(clientH)
+	w, h := a.px(desktopLayout.Window.W), a.px(desktopLayout.Window.H)
 	c := canvas{&a.window, gdi("CreateCompatibleDC", dc)}
 	bitmap := gdi("CreateCompatibleBitmap", dc, w, h)
 	original := gdi("SelectObject", c.dc, bitmap)
 	gdi("SetBkMode", c.dc, 1)
 	gdi("SelectObject", c.dc, gdi("GetStockObject", 8)) // NULL_PEN
-	c.box(0, 0, clientW+1, clientH+1, 0, surface)
-	user("DrawIconEx", c.dc, c.px(27), c.px(21), a.icon, c.px(44), c.px(44), 0, 0, 3)
-	c.text(84, 14, 228, 32, 3, ink, appTitle)
-	c.text(85, 46, 227, 22, 0, muted, "本地工作台     /     "+buildinfo.Version)
-	chatLabel, chatNote := a.chatInfo()
-	c.box(25, 78, 596, 218, 16, white)
-	c.text(52, 88, 100, 28, 2, ink, "对话代理")
-	c.text(154, 88, 319, 28, 0, muted, "仅在 WorkBuddy 的自定义模型中填写密钥")
-	c.pill(88, chatLabel, a.running && a.status.LastIssue == "")
-	c.text(52, 115, 542, 22, 0, muted, chatNote)
-	c.box(52, gptRow, 425, 34, 6, 0xf3f7f8)
-	c.text(64, gptRow, 60, 34, 0, muted, "GPT")
-	c.text(124, gptRow, 200, 34, 0, ink, endpoint)
-	c.text(342, gptRow, 130, 34, 0, teal, "开启 Responses")
-	c.box(52, modelRow, 293, 34, 6, 0xf3f7f8)
-	if a.modelIndex == 0 {
-		c.text(61, modelRow, 63, 34, 0, muted, "GPT 模型")
-	} else {
-		c.text(61, modelRow, 63, 34, 0, teal, "GPT 固定")
-	}
-	c.box(52, geminiRow, 293, 34, 6, 0xf3f7f8)
-	c.text(64, geminiRow, 58, 34, 0, muted, "Gemini")
-	c.text(119, geminiRow, 223, 34, 0, ink, geminiEndpoint)
-	c.text(52, 261, 542, 24, 0, teal, "Gemini 始终跟随 WorkBuddy，请关闭 Responses 和自定义协议。")
-	imageState, mode := a.imageInfo()
-	c.box(25, 307, 596, 187, 16, white)
-	c.text(52, promptRow+3, 104, 28, 2, ink, "生图 MCP")
-	c.pill(promptRow+3, imageState, a.connected || a.config == connector.Ready)
-	c.text(52, 349, 540, 22, 0, muted, mode)
-	hintColor := uintptr(teal)
-	if a.probeNote == probeFailed {
-		hintColor = 0x9b3718
-	}
-	c.text(52, 371, 540, 22, 0, hintColor, a.imageHint())
-	c.text(52, consentRow, 104, 34, 0, ink, "生图确认")
-	c.text(27, 505, 455, 40, 0, muted, a.notice)
+	a.drawPanel(c)
 	gdi("BitBlt", dc, 0, 0, w, h, c.dc, 0, 0, 0xcc0020)
 	gdi("SelectObject", c.dc, original)
 	gdi("DeleteObject", bitmap)

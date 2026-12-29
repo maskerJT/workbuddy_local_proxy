@@ -30,6 +30,8 @@ public static class DesktopTest {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string name,string title);
   [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] public static extern IntPtr ReadCaption(IntPtr hwnd,uint msg,IntPtr n,System.Text.StringBuilder text);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr GetProp(IntPtr hwnd,string name);
   [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd,int cmd);
   [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd,uint cmd);
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr hwnd,int id);
@@ -86,19 +88,28 @@ function Wait-TestWindow {
     if ($gui.HasExited) { throw "App exited with $($gui.ExitCode)" }
     Start-Sleep -Milliseconds 250
     $hwnd = [DesktopTest]::FindWindow('WorkBuddyLocalProxy.Desktop','WorkBuddy Proxy')
-  } until ($hwnd -ne [IntPtr]::Zero -or (Get-Date) -gt $limit)
+    if ((Get-Date) -gt $limit) { throw 'Desktop failed to appear' }
+  } until ($hwnd -ne [IntPtr]::Zero -and [DesktopTest]::IsWindowVisible($hwnd))
   Assert-TestWindow $hwnd
   return $hwnd
 }
-function Stop-TestApp($hwnd) {
+function Stop-TestApp($hwnd, [switch]$WindowClose) {
   # The post-upgrade GUI is discovered via Get-Process, not Start(). Keep
-  # its process handle open so .NET can read the exit status after WM_CLOSE.
+  # its process handle open so .NET can read the exit status after shutdown.
   [void]$gui.Handle
   Write-Host "Closing test app from line $($MyInvocation.ScriptLineNumber) (portable=$portable)"
-  Send-TestMessage $hwnd 16
+  # WM_CLOSE hides to the tray. Use the explicit Exit command except when
+  # testing the safe fallback on machines with no notification area.
+  if ($WindowClose) { Send-TestMessage $hwnd 16 } else { Send-TestMessage $hwnd 0x8003 }
   if (!$gui.WaitForExit(10000)) { throw "Window did not close (line $($MyInvocation.ScriptLineNumber))" }
   if ($gui.ExitCode -ne 0) { throw "Exit status [$($gui.ExitCode)] at line $($MyInvocation.ScriptLineNumber)" }
   if (Test-Path -LiteralPath $otherSettings) { throw 'Created a second WorkBuddy profile' }
+}
+function Get-TestCaption([IntPtr]$handle) {
+  Assert-TestWindow $handle
+  $caption = [Text.StringBuilder]::new(64)
+  [void][DesktopTest]::ReadCaption($handle,13,$caption.Capacity,$caption) # WM_GETTEXT
+  return $caption.ToString()
 }
 function Complete-TestDialog($hwnd, [int]$answer) {
   $limit = (Get-Date).AddSeconds(8)
@@ -119,16 +130,18 @@ function Select-TestModel($hwnd, [int]$index) {
   if ([DesktopTest]::SendMessage($picker,0x14e,$index,0).ToInt32() -ne $index -or
       ![DesktopTest]::PostMessage($hwnd,0x111,(0x10000 + 113),$picker)) { throw 'Model selection failed' }
 }
-function Assert-TestModel($hwnd, [int]$index) {
+function Assert-TestModel($hwnd, [int]$index, [bool]$pinned = $false) {
   $picker = [DesktopTest]::GetDlgItem($hwnd,113)
   Assert-TestWindow $picker
   Assert-TestWindow ([DesktopTest]::GetDlgItem($hwnd,114))
+  if ([DesktopTest]::SendMessage($picker,0x146,0,0).ToInt32() -ne 2) { throw 'Expected only Sol and Astra in model picker' } # CB_GETCOUNT
   $limit = (Get-Date).AddSeconds(5)
   do {
     Start-Sleep -Milliseconds 100
-    if ((Get-Date) -gt $limit) { throw "Expected model index $index" }
+    if ((Get-Date) -gt $limit) { throw "Expected model index $index and pinned=$pinned" }
   } until ([DesktopTest]::FindWindow('#32770','WorkBuddy Proxy') -eq [IntPtr]::Zero -and
-           [DesktopTest]::SendMessage($picker,0x147,0,0).ToInt32() -eq $index)
+           [DesktopTest]::SendMessage($picker,0x147,0,0).ToInt32() -eq $index -and
+           [DesktopTest]::IsDlgButtonChecked($hwnd,114) -eq [int]$pinned)
 }
 function Assert-ConfirmationMode($hwnd, [int]$expected) {
   $limit = (Get-Date).AddSeconds(5)
@@ -143,6 +156,30 @@ function Assert-ConfirmationMode($hwnd, [int]$expected) {
   if (($expected -eq 112 -and $saved -ne 1) -or ($expected -ne 112 -and $null -ne $saved)) {
     throw 'Unexpected saved image consent preference'
   }
+}
+function Test-TrayRestore($hwnd) {
+  Send-TestMessage $hwnd 16 # WM_CLOSE
+  $limit = (Get-Date).AddSeconds(5)
+  do {
+    Start-Sleep -Milliseconds 100
+    Assert-TestWindow $hwnd
+    if ((Get-Date) -gt $limit) { throw 'Closing the app did not hide it to the tray' }
+  } while ([DesktopTest]::IsWindowVisible($hwnd))
+  $hidden = Invoke-RestMethod 'http://127.0.0.1:8765/healthz' -NoProxy -TimeoutSec 4
+  if ($hidden.version -ne $health.version) { throw 'Tray app stopped serving chat' }
+  if ($portable) {
+    # Exercise the notification icon callback (NOTIFYICON_VERSION_4, NIN_SELECT).
+    if (![DesktopTest]::PostMessage($hwnd,0x8002,0,0x10400)) { throw 'Tray selection failed' }
+  } else {
+    $reopen = Start-TestApp $false
+    try {
+      if (!$reopen.WaitForExit(5000) -or $reopen.ExitCode -ne 0) { throw 'Duplicate launch did not exit' }
+    } finally { if (!$reopen.HasExited) { $reopen.Kill() } }
+  }
+  if ((Wait-TestWindow) -ne $hwnd) { throw 'The same window must reopen' }
+  # Closing and reopening the window must preserve both per-run choices.
+  Assert-TestModel $hwnd 1 $true
+  Assert-ConfirmationMode $hwnd 111
 }
 function Test-ClientRestore($hwnd) {
   # Start a visible, uniquely titled stand-in and minimize it. The button
@@ -187,20 +224,23 @@ try {
   $health = Invoke-RestMethod 'http://127.0.0.1:8765/healthz' -NoProxy -TimeoutSec 4
   if (!$health.version -or $health.requests -ne 0) { throw 'Desktop chat did not start cleanly' }
   # Check for the update button without contacting GitHub.
-  Assert-TestWindow ([DesktopTest]::GetDlgItem($hwnd,109))
+  if ((Get-TestCaption ([DesktopTest]::GetDlgItem($hwnd,109))) -ne '检查并更新' -or
+      (Get-TestCaption ([DesktopTest]::GetDlgItem($hwnd,103))) -ne '复制模型' -or
+      (Get-TestCaption ([DesktopTest]::GetDlgItem($hwnd,114))) -ne '固定使用') { throw 'Unexpected desktop controls' }
   Assert-ConfirmationMode $hwnd 110
   $second = Start-TestApp $false
   if (!$second.WaitForExit(5000) -or $second.ExitCode -ne 0) { throw 'Duplicate launch did not focus existing window' }
   Test-ClientRestore $hwnd
   $probe = [DesktopTest]::GetDlgItem($hwnd,104)
+  if ((Get-TestCaption $probe) -ne '检查配置' -or [DesktopTest]::GetProp($hwnd,'WBProbePassed') -ne [IntPtr]::Zero) {
+    throw 'Expected an idle MCP check before the first click'
+  }
   Send-TestMessage $probe 245
-  $caption = [Text.StringBuilder]::new(64)
   $limit = (Get-Date).AddSeconds(12)
   do {
     Start-Sleep -Milliseconds 100
-    [void][DesktopTest]::ReadCaption($probe,13,$caption.Capacity,$caption) # WM_GETTEXT
-    if ((Get-Date) -gt $limit) { throw "MCP probe failed. Button $caption" }
-  } until ($caption.ToString() -eq '再次检测')
+    if ((Get-Date) -gt $limit) { throw "MCP probe failed. Button $(Get-TestCaption $probe)" }
+  } until ([DesktopTest]::GetProp($hwnd,'WBProbePassed').ToInt64() -eq 1 -and (Get-TestCaption $probe) -eq '检查配置')
   $proc = Start-TestApp $true
   try {
     $proc.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}')
@@ -223,13 +263,15 @@ try {
       throw 'Unexpected Gemini pre-chat error'
     }
     Start-Sleep -Milliseconds 1600
-    # Independent copy buttons must leave the first item (follow) selected.
+    # The picker controls what gets copied. Routing only changes with the checkbox.
     Assert-TestModel $hwnd 0
     Capture-Window $hwnd
     Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,103)) 245
     Start-Sleep -Milliseconds 500
     if ((Get-Clipboard -Raw) -cne 'gpt-6.2-sol') { throw 'Copy Sol model failed' }
-    Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,114)) 245
+    Select-TestModel $hwnd 1
+    Assert-TestModel $hwnd 1
+    Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,103)) 245
     Start-Sleep -Milliseconds 500
     if ((Get-Clipboard -Raw) -cne 'gpt-6.3-astra') { throw 'Copy Astra model failed' }
     Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,115)) 245
@@ -244,7 +286,7 @@ try {
     Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,118)) 245
     Start-Sleep -Milliseconds 500
     if ((Get-Clipboard -Raw) -notmatch 'gemini_generate_image') { throw 'Copy Gemini prompt failed' }
-    Assert-TestModel $hwnd 0
+    Assert-TestModel $hwnd 1
     # Exercise the native clipboard and ensure the toggle revokes reuse.
     $copy = [DesktopTest]::GetDlgItem($hwnd,102)
     $toggle = [DesktopTest]::GetDlgItem($hwnd,106)
@@ -259,25 +301,29 @@ try {
     if (!$proc.WaitForExit(5000)) { throw 'MCP process did not exit' }
   } finally { if (!$proc.HasExited) { $proc.Kill() } }
   if ($initial -cne (Get-FileHash -LiteralPath $mcpFile).Hash) { throw 'Existing settings changed' }
-  # Decline and accept a temporary pin. Declining a change must restore
-  # Astra. Unpin, then leave a pin active to verify restart clears it.
-  Select-TestModel $hwnd 2
+  # Match the Mac flow. Cancel pinning Astra, accept, then cancel and
+  # accept a switch to Sol while pinned. Unpinning keeps the copy selection.
+  $fix = [DesktopTest]::GetDlgItem($hwnd,114)
+  Send-TestMessage $fix 245
   Complete-TestDialog $hwnd 7
-  Assert-TestModel $hwnd 0
-  Select-TestModel $hwnd 2
+  Assert-TestModel $hwnd 1 $false
+  Send-TestMessage $fix 245
   Complete-TestDialog $hwnd 6
-  Assert-TestModel $hwnd 2
-  Select-TestModel $hwnd 1
-  Complete-TestDialog $hwnd 7
-  Assert-TestModel $hwnd 2
-  Select-TestModel $hwnd 1
-  Complete-TestDialog $hwnd 6
-  Assert-TestModel $hwnd 1
+  Assert-TestModel $hwnd 1 $true
   Select-TestModel $hwnd 0
-  Assert-TestModel $hwnd 0
+  Complete-TestDialog $hwnd 7
+  Assert-TestModel $hwnd 1 $true
+  Select-TestModel $hwnd 0
+  Complete-TestDialog $hwnd 6
+  Assert-TestModel $hwnd 0 $true
   Select-TestModel $hwnd 1
   Complete-TestDialog $hwnd 6
-  Assert-TestModel $hwnd 1
+  Assert-TestModel $hwnd 1 $true
+  Send-TestMessage $fix 245
+  Assert-TestModel $hwnd 1 $false
+  Send-TestMessage $fix 245
+  Complete-TestDialog $hwnd 6
+  Assert-TestModel $hwnd 1 $true
   # No connected MCP or credentials. Reject persistent opt-in, then allow one run.
   Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,112)) 245
   Complete-TestDialog $hwnd 7
@@ -285,7 +331,13 @@ try {
   Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,111)) 245
   Complete-TestDialog $hwnd 6
   Assert-ConfirmationMode $hwnd 111
-  Stop-TestApp $hwnd
+  if ([DesktopTest]::GetProp($hwnd,'WBTrayReady').ToInt64() -eq 1) {
+    Test-TrayRestore $hwnd
+    Stop-TestApp $hwnd
+  } else {
+    Write-Host 'No notification area. Verifying fallback exit on WM_CLOSE.'
+    Stop-TestApp $hwnd -WindowClose
+  }
 } finally { if (!$gui.HasExited) { $gui.Kill() } }
 
 # Temporary consent expires on restart. Persistent consent survives until revoked.
@@ -311,6 +363,16 @@ if ($portable) {
   $gui = Start-TestApp $false
   try {
     $hwnd = Wait-TestWindow
+    $connect = [DesktopTest]::GetDlgItem($hwnd,104)
+    Assert-TestModel $hwnd 0
+    if ((Get-TestCaption $connect) -ne '接入生图' -or (Get-Content -LiteralPath $mcpFile -Raw).Trim() -cne $fixture) {
+      throw 'A missing connector should wait for the user to request registration'
+    }
+    Send-TestMessage $connect 245
+    Complete-TestDialog $hwnd 7
+    Assert-TestModel $hwnd 0
+    if ((Get-Content -LiteralPath $mcpFile -Raw).Trim() -cne $fixture) { throw 'Declining registration modified the profile' }
+    Send-TestMessage $connect 245
     Complete-TestDialog $hwnd 6
     $limit = (Get-Date).AddSeconds(8)
     do {
@@ -371,6 +433,7 @@ if ($portable) {
     $after = Invoke-RestMethod 'http://127.0.0.1:8765/healthz' -NoProxy -TimeoutSec 4
     if ($after.version -ne $health.version -or (Get-FileHash $exe).Hash -ne (Get-FileHash $build).Hash -or
         (Get-FileHash -LiteralPath $mcpFile).Hash -ne $beforeUpdate) { throw 'Unexpected desktop upgrade result' }
+    Assert-TestModel $hwnd 0
     Assert-ConfirmationMode $hwnd 110
     Stop-TestApp $hwnd
   } finally { if (!$gui.HasExited) { $gui.Kill() } }
