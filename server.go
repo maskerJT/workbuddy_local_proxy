@@ -30,7 +30,7 @@ func serveChat(ctx context.Context, opts options, out io.Writer) error {
 	server := localServer(chat.New(host, transport, opts.proxyPort))
 	page := "http://" + host + "/"
 	fmt.Fprintln(out, "WorkBuddy Local Proxy", buildinfo.Version, "· 离线自检通过")
-	fmt.Fprintf(out, "配置和运行状态   %s\nWorkBuddy 地址   %sv1\n", page, page)
+	fmt.Fprintf(out, "配置和运行状态   %s\nGPT 地址         %sv1\nGemini 地址      %sgemini/v1\n", page, page, page)
 	if opts.proxyPort > 0 {
 		fmt.Fprintf(out, "本机 HTTP 代理   127.0.0.1:%d\n", opts.proxyPort)
 	}

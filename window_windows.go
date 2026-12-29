@@ -101,7 +101,7 @@ func openFolder(home string) bool {
 	return r > 32
 }
 
-// Only the address, model name and key-free MCP configuration are copied.
+// Copy only public settings or predefined, key-free image instructions.
 func (w *window) clipboard(s string) bool {
 	text, err := windows.UTF16FromString(s)
 	if err != nil || user("OpenClipboard", w.hwnd) == 0 {
@@ -132,7 +132,15 @@ func (a *desktop) copy(s, success string) {
 	}
 }
 
-const clientW, clientH = 646, 565
+const (
+	clientW, clientH = 646, 565
+	gptRow           = 141
+	modelRow         = 182
+	geminiRow        = 223
+	promptRow        = 314
+	consentRow       = 396
+	imageRow         = 440
+)
 
 func (w *window) px(v int) uintptr { return uintptr((v*int(w.dpi) + 48) / 96) }
 func (w *window) repaint()         { user("InvalidateRect", w.hwnd, 0, 0) }
@@ -146,7 +154,7 @@ func (w *window) createModelPicker() bool {
 	// CBS_DROPDOWNLIST, with room for all three choices when expanded.
 	class := wide("COMBOBOX")
 	w.modelPicker = user("CreateWindowExW", 0, uintptr(unsafe.Pointer(class)), 0, 0x50010003,
-		w.px(124), w.px(214), w.px(212), w.px(116), w.hwnd, modelPickerID, w.instance, 0)
+		w.px(124), w.px(modelRow+4), w.px(212), w.px(116), w.hwnd, modelPickerID, w.instance, 0)
 	runtime.KeepAlive(class)
 	if w.modelPicker == 0 {
 		return false
@@ -225,16 +233,20 @@ func (a *desktop) runWindow() bool {
 	}{
 		{updateID, 317, 26, 122, "检查更新"},
 		{launchID, 452, 26, 168, "打开 WorkBuddy"},
-		{addressID, 491, 163, 102, "复制地址"},
-		{copySolID, 364, 210, 102, "复制 Sol"},
-		{copyAstraID, 480, 210, 113, "复制 Astra"},
-		{askID, 164, 384, 125, "每次确认"},
-		{onceID, 310, 384, 131, "本次免确认"},
-		{alwaysID, 464, 384, 133, "始终免确认"},
-		{connectID, 52, 430, 116, "接入生图"},
-		{configID, 180, 430, 116, "复制配置"},
-		{shareID, 308, 430, 116, "关闭复用"},
-		{folderID, 436, 430, 157, "打开图片文件夹"},
+		{addressID, 491, gptRow, 102, "复制地址"},
+		{copySolID, 364, modelRow, 102, "复制 Sol"},
+		{copyAstraID, 480, modelRow, 113, "复制 Astra"},
+		{geminiAddressID, 364, geminiRow, 102, "复制地址"},
+		{copyFlashID, 480, geminiRow, 113, "复制 Flash"},
+		{openaiPromptID, 157, promptRow, 132, "复制 OpenAI 指令"},
+		{geminiPromptID, 299, promptRow, 167, "复制 Nano Banana 指令"},
+		{askID, 164, consentRow, 125, "每次确认"},
+		{onceID, 310, consentRow, 131, "本次免确认"},
+		{alwaysID, 464, consentRow, 133, "始终免确认"},
+		{connectID, 52, imageRow, 116, "接入生图"},
+		{configID, 180, imageRow, 116, "复制配置"},
+		{shareID, 308, imageRow, 116, "关闭复用"},
+		{folderID, 436, imageRow, 157, "打开图片文件夹"},
 		{testID, 499, 508, 121, "检测网络"},
 	} {
 		style := uintptr(0x50010000)

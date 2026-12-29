@@ -19,9 +19,15 @@ func chatRequest(token string) *http.Request {
 	return r
 }
 
+func upstreamChatRequest(token string) *http.Request {
+	req := chatRequest(token)
+	req.URL.Scheme, req.URL.Host = "https", "api.openai.com"
+	return req
+}
+
 func TestOnlyAcceptedChatsEnableDesktopImages(t *testing.T) {
 	s := new(Session)
-	if s.Begin(chatRequest(fakeImageToken)) != nil {
+	if s.Begin(upstreamChatRequest(fakeImageToken)) != nil {
 		t.Fatal("uninitialized sessions must not retain chat keys")
 	}
 	s.Share(true)
@@ -76,7 +82,7 @@ func TestOnlyAcceptedChatsEnableDesktopImages(t *testing.T) {
 	if _, err := s.generate(context.Background(), g, imageArgs{Prompt: "fixture"}); err == nil || sent != 1 || strings.Contains(err.Error(), fakeImageToken) {
 		t.Fatal("unexpected simulated image handling")
 	}
-	data := s.key
+	data := s.openai.key
 	media = "application/json"
 	send(chatRequest(fakeImageToken + "-changed"))
 	if s.Mode() != Changed || !bytes.Equal(data, make([]byte, len(data))) {
@@ -90,21 +96,21 @@ func TestOnlyAcceptedChatsEnableDesktopImages(t *testing.T) {
 func TestDisableCancelsAndForgetsSharedKey(t *testing.T) {
 	s := new(Session)
 	s.Share(true)
-	late := s.Begin(chatRequest(fakeImageToken))
+	late := s.Begin(upstreamChatRequest(fakeImageToken))
 	s.Share(false)
 	s.Share(true)
 	late()
 	if s.Mode() != Waiting {
 		t.Fatal("stale approval")
 	}
-	s.Begin(chatRequest(fakeImageToken))()
+	s.Begin(upstreamChatRequest(fakeImageToken))()
 	g := testImageGenerator(t.TempDir(), mockTransport(func(r *http.Request) (*http.Response, error) {
 		t.Fatal("sent a request after revocation")
 		return nil, nil
 	}))
 	g.confirm = func(ctx context.Context, _ imageArgs) bool { s.Share(false); return true }
 	_, err := s.generate(context.Background(), g, imageArgs{Prompt: "fixture"})
-	if err == nil || s.Mode() != Independent || s.key != nil {
+	if err == nil || s.Mode() != Independent || s.openai.key != nil {
 		t.Fatal("expected pending action cancelled and key discarded")
 	}
 }

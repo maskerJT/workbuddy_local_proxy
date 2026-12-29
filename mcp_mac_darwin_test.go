@@ -83,7 +83,11 @@ func TestKeylessDesktopMCP(t *testing.T) {
 	}
 	send(`{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"local","version":"1"},"capabilities":{}}}`, true)
 	send(`{"jsonrpc":"2.0","method":"notifications/initialized"}`, false)
-	send(`{"jsonrpc":"2.0","method":"tools/list","id":2,"params":{}}`, true)
+	list := send(`{"jsonrpc":"2.0","method":"tools/list","id":2,"params":{}}`, true)
+	tools := list["tools"].([]any)
+	if len(tools) != 2 || tools[0].(map[string]any)["name"] != "openai_generate_image" || tools[1].(map[string]any)["name"] != "gemini_generate_image" {
+		t.Fatal("expected both MCP tools")
+	}
 	if !images.Connected(0) {
 		t.Fatal("no MCP signal")
 	}
@@ -94,5 +98,10 @@ func TestKeylessDesktopMCP(t *testing.T) {
 	text := result["content"].([]any)[0].(map[string]any)["text"].(string)
 	if !strings.Contains(text, "普通对话") {
 		t.Fatal("waiting gate not reached", text)
+	}
+
+	google := send(`{"jsonrpc":"2.0","method":"tools/call","id":4,"params":{"name":"gemini_generate_image","arguments":{"prompt":"local dry run"}}}`, true)
+	if google["isError"] != true || !strings.Contains(google["content"].([]any)[0].(map[string]any)["text"].(string), "Gemini") {
+		t.Fatal("missing Gemini credential gate", google)
 	}
 }

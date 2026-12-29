@@ -30,6 +30,21 @@ const (
 type imageArgs struct {
 	Prompt string `json:"prompt"`
 	Shape  string `json:"shape,omitempty"`
+	gemini bool   // Set only by the selected tool, never by the arguments.
+}
+
+func (a imageArgs) provider() string {
+	if a.gemini {
+		return "Google Gemini"
+	}
+	return "OpenAI"
+}
+
+func (a imageArgs) details() string {
+	if a.gemini {
+		return a.provider() + " · " + geminiImageModel + " · 1K · " + a.aspectRatio()
+	}
+	return a.provider() + " · " + imageModel + " · " + a.size() + " · medium"
 }
 
 func (a imageArgs) size() string {
@@ -76,7 +91,11 @@ func (g imageGenerator) generate(ctx context.Context, a imageArgs) (string, erro
 		return "", errors.New("已取消，尚未调用生图接口。")
 	}
 	key, err := g.credential()
-	if err != nil || !validImageKey(key) {
+	if a.gemini {
+		if err != nil || !upstream.ValidGeminiKey(key) {
+			return "", errors.New("没有可用的 Google API 密钥，请开启密钥复用并用 Gemini 成功发送一条普通对话。")
+		}
+	} else if err != nil || !validImageKey(key) {
 		return "", errors.New("没有可用的独立生图凭据。可在 WorkBuddy Proxy 中开启本次复用并成功对话一次，或使用 wbproxy images 配置独立密钥。")
 	}
 	if !g.confirm(ctx, a) || ctx.Err() != nil {
@@ -88,7 +107,7 @@ func (g imageGenerator) generate(ctx context.Context, a imageArgs) (string, erro
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", errors.New("无法创建 WorkBuddy Images 文件夹，尚未调用生图接口。")
 	}
-	file, err := os.CreateTemp(dir, "OpenAI-"+time.Now().Format("20060102-150405")+"-*.part")
+	file, err := os.CreateTemp(dir, a.provider()+"-"+time.Now().Format("20060102-150405")+"-*.part")
 	if err != nil {
 		return "", errors.New("无法写入 WorkBuddy Images 文件夹，尚未调用生图接口。")
 	}
@@ -118,15 +137,27 @@ func (g imageGenerator) generate(ctx context.Context, a imageArgs) (string, erro
 func (g imageGenerator) request(ctx context.Context, key string, a imageArgs) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	body, _ := json.Marshal(map[string]any{
-		"model": imageModel, "n": 1, "prompt": a.Prompt, "size": a.size(),
-		"quality": "medium", "output_format": "png",
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstream.BaseURL+"/v1/images/generations", bytes.NewReader(body))
+	var body []byte
+	var address string
+	if a.gemini {
+		address = upstream.GoogleBaseURL + "/v1beta/models/" + geminiImageModel + ":generateContent"
+		body = a.geminiBody()
+	} else {
+		address = upstream.BaseURL + "/v1/images/generations"
+		body, _ = json.Marshal(map[string]any{
+			"model": imageModel, "n": 1, "prompt": a.Prompt, "size": a.size(),
+			"quality": "medium", "output_format": "png",
+		})
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, bytes.NewReader(body))
 	if err != nil {
 		return nil, errors.New("无法准备生图请求。")
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	if a.gemini {
+		req.Header.Set("x-goog-api-key", key)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "WorkBuddyLocalProxy/"+buildinfo.Version)
@@ -137,15 +168,24 @@ func (g imageGenerator) request(ctx context.Context, key string, a imageArgs) ([
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
+		if a.gemini {
+			return nil, geminiImageHTTPError(res.StatusCode)
+		}
 		return nil, imageHTTPError(res.StatusCode)
 	}
-	invalid := errors.New("未收到有效的单张 PNG。请求可能已计费。")
+	invalid := errors.New(a.provider() + " 未返回有效的单张图片。请求可能已计费。")
 	media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	if media != "application/json" || res.ContentLength > maxImageJSON {
 		return nil, invalid
 	}
 	buf, err := io.ReadAll(io.LimitReader(res.Body, maxImageJSON+1))
 	if err != nil || len(buf) > maxImageJSON {
+		return nil, invalid
+	}
+	if a.gemini {
+		if data := geminiPNG(buf); data != nil {
+			return data, nil
+		}
 		return nil, invalid
 	}
 	var result struct {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 const (
@@ -42,40 +43,49 @@ func (*skippedValue) UnmarshalJSON([]byte) error { return nil }
 
 var errModelRequest = errors.New("invalid or ambiguous model request")
 
-func replaceModel(body []byte, target string) ([]byte, error) {
+func requestModel(body []byte) (current string, start, end int, err error) {
 	d := json.NewDecoder(bytes.NewReader(body))
 	tok, err := d.Token()
 	if err != nil || tok != json.Delim('{') {
-		return nil, errModelRequest
+		return "", 0, 0, errModelRequest
 	}
-	var start, end int
-	var current string
 	for d.More() {
 		key, err := d.Token()
 		if err != nil {
-			return nil, errModelRequest
+			return "", 0, 0, errModelRequest
 		}
 		if key != "model" {
+			if name, ok := key.(string); !ok || strings.EqualFold(name, "model") {
+				return "", 0, 0, errModelRequest
+			}
 			if d.Decode(&skippedValue{}) != nil {
-				return nil, errModelRequest
+				return "", 0, 0, errModelRequest
 			}
 			continue
 		}
 		if end != 0 {
-			return nil, errModelRequest
+			return "", 0, 0, errModelRequest
 		}
 		before := int(d.InputOffset())
 		if d.Decode(&current) != nil {
-			return nil, errModelRequest
+			return "", 0, 0, errModelRequest
 		}
 		end = int(d.InputOffset())
-		if selectable(current) {
+		if current != "" {
 			// InputOffset after the key precedes the colon and whitespace.
 			start = before + bytes.IndexByte(body[before:end], '"')
 		}
 	}
 	if tok, err = d.Token(); err != nil || tok != json.Delim('}') || len(bytes.TrimSpace(body[d.InputOffset():])) != 0 {
-		return nil, errModelRequest
+		return "", 0, 0, errModelRequest
+	}
+	return current, start, end, nil
+}
+
+func replaceModel(body []byte, target string) ([]byte, error) {
+	current, start, end, err := requestModel(body)
+	if err != nil {
+		return nil, err
 	}
 	if !selectable(current) || current == target {
 		return body, nil

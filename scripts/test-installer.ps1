@@ -78,7 +78,7 @@ foreach ($entry in @($desktop, $launcher)) {
   if ($LASTEXITCODE -ne 0 -or $responses.Count -ne 2) { throw 'Unexpected MCP response count or exit status' }
   $hello = $responses[0] | ConvertFrom-Json
   $list = $responses[1] | ConvertFrom-Json
-  if ($hello.result.protocolVersion -ne '2025-06-18' -or $list.result.tools.Count -ne 1 -or $list.result.tools[0].name -ne 'openai_generate_image') {
+  if ($hello.result.protocolVersion -ne '2025-06-18' -or $list.result.tools.Count -ne 2 -or $list.result.tools[1].name -ne 'gemini_generate_image' -or $list.result.tools[0].name -ne 'openai_generate_image') {
     throw "MCP discovery failed after upgrade. Init error $($hello.error.code), list error $($list.error.code)"
   }
 }

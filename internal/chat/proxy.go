@@ -1,4 +1,4 @@
-// Package chat adapts OpenAI Responses for a local WorkBuddy client.
+// Package chat adapts OpenAI Responses and Gemini chat for local WorkBuddy clients.
 package chat
 
 import (
@@ -43,6 +43,7 @@ type Proxy struct {
 	mu         sync.Mutex
 	stats      Status
 	override   string
+	signatures signatureCache
 }
 
 // New serves a single loopback address. The port is only for reporting the
@@ -120,6 +121,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), MaxDuration)
 	defer cancel()
+	if geminiRoute(r) {
+		p.serveGemini(ctx, w, r)
+		return
+	}
 	req, test := p.prepareRequest(ctx, w, r)
 	if req != nil {
 		p.forward(w, req, test)

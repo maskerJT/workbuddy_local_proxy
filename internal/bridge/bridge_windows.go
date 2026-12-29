@@ -137,7 +137,7 @@ func (e endpoint) listen(ctx context.Context, generate generator, clients ...str
 	return &server{ln, cancel}, nil
 }
 
-func Generate(ctx context.Context, prompt, shape string) (string, error) {
+func Generate(ctx context.Context, prompt, shape string, gemini bool) (string, error) {
 	ep, err := localEndpoint()
 	if err != nil {
 		return "", err
@@ -146,7 +146,7 @@ func Generate(ctx context.Context, prompt, shape string) (string, error) {
 	if exe, err := os.Executable(); err == nil && AppName(filepath.Base(exe)) {
 		server = filepath.Base(exe)
 	}
-	return ep.generate(ctx, request{prompt, shape}, server)
+	return ep.generate(ctx, request{Prompt: prompt, Shape: shape, Gemini: gemini}, server)
 }
 
 func (e endpoint) generate(ctx context.Context, r request, serverName string) (string, error) {

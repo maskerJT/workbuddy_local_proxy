@@ -1,4 +1,4 @@
-// Package upstream defines the shared, fixed OpenAI connection policy.
+// Package upstream defines the fixed OpenAI and Google connection policies.
 package upstream
 
 import (

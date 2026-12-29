@@ -113,6 +113,6 @@ func printHelp(out io.Writer) {
 	}
 	fmt.Fprintln(out, "\n  --port N        聊天监听或状态页端口，默认 8765")
 	fmt.Fprintln(out, "  --no-browser    启动聊天时不打开状态页")
-	fmt.Fprintln(out, "  --proxy-port N  通过已知本机 HTTP 端口连接 OpenAI，默认直连")
+	fmt.Fprintln(out, "  --proxy-port N  通过已知本机 HTTP 端口连接模型服务，默认直连")
 	fmt.Fprintln(out, "\n不要把密钥写在命令行。配置生图请运行 wbproxy images。")
 }

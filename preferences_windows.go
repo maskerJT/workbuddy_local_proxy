@@ -31,7 +31,7 @@ func (a *desktop) chooseConfirmation(id int) {
 			continue
 		}
 		if opt.warning != "" {
-			msg := opt.warning + "\n\n所有通过此 App 的生图请求都可直接提交给 OpenAI，包含完整提示词，并可能产生多笔 API 费用。仅在信任调用方时开启。"
+			msg := opt.warning + "\n\n此选项同时适用于 OpenAI 和 Gemini（Nano Banana）。所选工具会把完整提示词直接提交给对应服务商，可能产生多笔 API 费用。仅在信任调用方时开启。"
 			if question(a.hwnd, msg, 0x134) != 6 { // Yes / No, default No
 				a.notice = "已保留原有生图确认设置。"
 				return

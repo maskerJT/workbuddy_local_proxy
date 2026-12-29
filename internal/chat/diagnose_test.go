@@ -136,3 +136,25 @@ func TestDiagnosticNoSecretsOrStats(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopChecksBothNetworksWithoutKeys(t *testing.T) {
+	p := newProxy(testHost, mockTransport(func(req *http.Request) (*http.Response, error) {
+		if len(req.Header) != 0 || req.Method != "GET" || req.Body != nil {
+			t.Error("network check must be keyless")
+		}
+		switch req.URL.String() {
+		case "https://api.openai.com/v1/models":
+			return nil, errors.New("sensitive")
+		case "https://generativelanguage.googleapis.com/v1beta/openai/models":
+			return response(403, "application/json", "sensitive"), nil
+		default:
+			t.Error("unexpected network probe")
+			return nil, errors.New("bad route")
+		}
+	}))
+	before := p.Snapshot()
+	msg := p.CheckNetworks(t.Context())
+	if !strings.Contains(msg, "OpenAI 未连通") || !strings.Contains(msg, "Google 可达") || strings.Contains(msg, "sensitive") || p.Snapshot() != before {
+		t.Fatal(msg)
+	}
+}

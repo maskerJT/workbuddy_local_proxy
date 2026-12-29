@@ -10,7 +10,7 @@ type confirmationKey string
 
 const (
 	userConfirmation confirmationKey = `Software\WorkBuddyLocalProxy`
-	skipValue                        = "SkipImageConfirmation"
+	skipValue                        = "SkipOpenAIAndGeminiConfirmation"
 )
 
 func (path confirmationKey) read() (bool, error) {

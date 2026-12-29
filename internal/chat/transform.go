@@ -82,12 +82,7 @@ func sseData(line []byte) ([]byte, bool) {
 	return bytes.TrimPrefix(value, []byte(" ")), ok
 }
 
-func normalizeEvent(raw []byte) ([]byte, bool) {
-	// Most events are text deltas. Pass these through byte for byte.
-	if !bytes.Contains(raw, []byte(cacheDetailsKey)) {
-		return raw, false
-	}
-
+func eventPayload(raw []byte) ([]byte, int) {
 	// SSE joins multiple data fields with a newline before parsing JSON.
 	var payload bytes.Buffer
 	lastData := -1
@@ -103,7 +98,17 @@ func normalizeEvent(raw []byte) ([]byte, bool) {
 		}
 		pos += n
 	}
-	fixed, changed := normalizeJSON(payload.Bytes())
+	return payload.Bytes(), lastData
+}
+
+func normalizeEvent(raw []byte) ([]byte, bool) {
+	// Most events are text deltas. Pass these through byte for byte.
+	if !bytes.Contains(raw, []byte(cacheDetailsKey)) {
+		return raw, false
+	}
+
+	payload, lastData := eventPayload(raw)
+	fixed, changed := normalizeJSON(payload)
 	if !changed {
 		return raw, false
 	}
@@ -133,6 +138,13 @@ func forwardSSE(dst http.ResponseWriter, src io.Reader) (int, error) {
 }
 
 func forwardLimitedSSE(dst http.ResponseWriter, src io.Reader, limit int) (int, error) {
+	return streamEvents(dst, src, limit, func(raw []byte) ([]byte, bool, error) {
+		out, changed := normalizeEvent(raw)
+		return out, changed, nil
+	})
+}
+
+func streamEvents(dst http.ResponseWriter, src io.Reader, limit int, transform func([]byte) ([]byte, bool, error)) (int, error) {
 	scanner := bufio.NewScanner(src)
 	scanner.Buffer(make([]byte, min(32<<10, limit)), limit)
 	// Scanner may call the split function repeatedly for a long line.
@@ -152,7 +164,10 @@ func forwardLimitedSSE(dst http.ResponseWriter, src io.Reader, limit int) (int, 
 	var event bytes.Buffer
 	changes := 0
 	send := func() error {
-		data, changed := normalizeEvent(event.Bytes())
+		data, changed, err := transform(event.Bytes())
+		if err != nil {
+			return err
+		}
 		if _, err := dst.Write(data); err != nil {
 			return err
 		}

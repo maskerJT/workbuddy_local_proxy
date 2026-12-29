@@ -59,7 +59,7 @@ func run(opts options, out io.Writer) error {
 		if !images.SelfCheck() {
 			return errors.New("生图连接器自检失败。")
 		}
-		fmt.Fprintln(out, "离线自检通过 · JSON、流式响应、MCP 握手和工具发现正常 · 未读取密钥或调用 OpenAI")
+		fmt.Fprintln(out, "离线自检通过 · JSON、流式响应、MCP 握手和工具发现正常 · 未读取密钥或调用模型服务")
 	case "status":
 		openPage("http://" + opts.host() + "/")
 	case "remove-key":

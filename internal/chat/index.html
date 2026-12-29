@@ -98,7 +98,7 @@ footer { font-size: 13px; gap: 4px 12px }
           <strong>当前线路 · <span id="route">读取中</span></strong>
           <p id="routeNote"></p>
         </div>
-        <button id="diagnose" disabled>检测网络（无需密钥）</button>
+        <button id="diagnose" disabled>检测 OpenAI 网络（无需密钥）</button>
       </div>
       <p id="result" role="status"></p>
       <details id="guide">
@@ -110,11 +110,11 @@ footer { font-size: 13px; gap: 4px 12px }
   </section>
   <section class="config">
     <h2>连接 WorkBuddy</h2>
-    <p class="tip"><strong>把代理的黑色窗口最小化即可，关闭窗口会停止代理。</strong></p>
+    <p class="tip"><strong>使用桌面版时请保持 App 运行，命令行用户请保留终端。</strong></p>
     <p>已在 WorkBuddy 中使用下面的模型和 Responses API？只要修改地址即可。</p>
     <p>首次添加请在「设置 → 模型 → 添加模型」中选择「自定义（Custom）」。</p>
     <div class="field">
-      <label for="url">地址 Endpoint</label>
+      <label for="url">GPT 地址</label>
       <input readonly id="url" spellcheck="false">
       <button data-for="url" aria-label="复制地址">复制</button>
     </div>
@@ -130,11 +130,26 @@ footer { font-size: 13px; gap: 4px 12px }
     </div>
     <ul>
       <li>在 WorkBuddy 中为 Sol 和 Astra 分别添加自定义模型，对话时选择其中一个。</li>
-      <li>聊天用的 OpenAI API Key 仅在 WorkBuddy 中填写。聊天代理会转发密钥，不保存密钥。</li>
+      <li>聊天用的 OpenAI API Key 仅在 WorkBuddy 中填写。桌面版默认仅在内存复用密钥，命令行聊天模式不复用。</li>
       <li>开启 <strong>OpenAI Responses API</strong>，关闭「自定义协议」。</li>
       <li>开启工具调用、图片输入和推理，将推理强度设为 <strong>Medium</strong>。</li>
     </ul>
     <p class="note">WorkBuddy 的「测试连接」会调用 OpenAI，消耗少量额度。保存后请新建对话，手动选择上面的模型，确认回复完整且任务结束时没有报错 10000。</p>
+  </section>
+  <section class="config">
+    <h2>Google Gemini</h2>
+    <p>另建自定义模型，在 WorkBuddy 中填写 Google AI Studio API Key。<strong>关闭 Responses API 和自定义协议</strong>，开启工具调用。模型名以项目权限为准。</p>
+    <div class="field">
+      <label for="gemini">Gemini 地址</label>
+      <input readonly id="gemini" spellcheck="false">
+      <button data-for="gemini" aria-label="复制 Gemini 地址">复制</button>
+    </div>
+    <div class="field">
+      <label for="flash">示例模型</label>
+      <input readonly id="flash" spellcheck="false" value="gemini-3.8-flash">
+      <button data-for="flash" aria-label="复制 Gemini 示例模型">复制</button>
+    </div>
+    <p class="note">Nano Banana 3 生图需要桌面版。更新后请重连 openai-images，用 Gemini 正常对话一次，再指定 gemini_generate_image。对话和生图分别计费。</p>
   </section>
   <section class="images" aria-label="可选生图工具">
     <details>
@@ -158,6 +173,7 @@ footer { font-size: 13px; gap: 4px 12px }
 </main>
 <script>
 const el = id => document.getElementById(id);
+el('gemini').value = 'http://127.0.0.1:' + location.port + '/gemini/v1';
 el('url').value = 'http://127.0.0.1:' + location.port + '/v1';
 for (const button of document.querySelectorAll('button[data-for]')) {
   const field = el(button.dataset.for);
@@ -177,13 +193,13 @@ for (const button of document.querySelectorAll('button[data-for]')) {
 }
 const issues = {
   route: '路径不匹配。请复制下方地址，关闭自定义协议，检查客户端是否重复追加路径。',
-  protocol: '仅转换 WorkBuddy 的固定连接测试，不支持普通 Chat 请求。请启用 OpenAI Responses API，保存后新建对话。',
-  probe: 'OpenAI 返回异常或未生成完整文本。请检查模型设置，再用新对话验证。',
-  auth: '请检查 WorkBuddy 中是否已正确填写 OpenAI API Key。',
-  upstream: 'OpenAI 返回异常状态。请核对项目权限、模型和可用额度。',
-  network: '无法连接 api.openai.com。请检查网络和当前线路。',
+  protocol: '请检查接口选项。GPT 开启 Responses API，Gemini 关闭，两者都关闭自定义协议。',
+  probe: '模型服务返回异常或未生成完整文本。请检查模型设置，再用新对话验证。',
+  auth: '请检查 WorkBuddy 中的地址和 API Key 是否属于同一家服务商。',
+  upstream: '模型服务返回异常状态。请核对项目权限、模型和可用额度。',
+  network: '无法连接上游 API。请检查网络和当前线路。',
   network_dns: '域名解析失败。请检查网络连接和 DNS 设置。',
-  network_timeout: '连接超时。请检查当前线路能否访问 api.openai.com。',
+  network_timeout: '连接超时。请检查当前线路能否访问目标 API。',
   network_tls: 'TLS 验证或握手失败。请检查系统时间和证书，保留安全防护。',
   network_refused: '连接被拒绝。如使用本机代理，请确认软件正在运行且端口正确。',
   network_reset: '连接中断。请检查网络稳定性和代理软件状态。',
@@ -194,21 +210,22 @@ const issues = {
   format: '数据格式异常。请检查客户端的接口地址和协议选项。',
   busy: '当前请求过多，请等待现有任务结束后重试。'
 };
-const kinds = {probe: '连接测试', responses: '正式请求', models: '模型列表'};
+const kinds = {gemini:'Gemini 对话', gemini_probe:'Gemini 测试', gemini_models:'Gemini 模型列表', probe: '连接测试', responses: '正式请求', models: '模型列表'};
 function describe(data) {
   if (!data) return '请确认代理窗口仍在运行，且页面地址中的端口与代理一致。';
   const {last_kind: kind, last_issue: issue, last_status: status} = data;
   if (kind === 'local' || issue === 'protocol') {
-    return '本地拦截，没有发往 OpenAI。' + (issues[issue] || '请检查代理配置。');
+    return '本地拦截，没有发往模型服务。' + (issues[issue] || '请检查代理配置。');
   }
   const prefix = kinds[kind] ? kinds[kind] + ' · ' : '';
-  if (issue === 'upstream' && status === 401) return prefix + 'OpenAI 未接受密钥。请在 WorkBuddy 里更新 API Key，不要把密钥发给他人。';
-  if (issue === 'upstream' && status === 429) return prefix + '已达到频率或额度限制。查看 WorkBuddy 中的具体错误，核对 OpenAI 组织的限额和余额。';
+  if (issue === 'upstream' && status === 401) return prefix + '模型服务未接受密钥。请在 WorkBuddy 里更新 API Key，不要把密钥发给他人。';
+  if (issue === 'upstream' && status === 429) return prefix + '已达到频率或额度限制。查看 WorkBuddy 中的具体错误，核对项目的限额和余额。';
   if (issue) return prefix + (issues[issue] || '请检查代理配置。');
   if (!data.requests) return '等待 WorkBuddy 请求。首次使用可先检测网络，检测不消耗模型额度。';
   if (!status) return prefix + '正在等待回复结束…';
-  if (kind === 'probe' && status === 200) return '连接测试已通过。请保存配置并新建对话，确认实际任务能正常结束。';
-  if (kind === 'models') return '已获取模型列表。请选择模型并新建对话，验证实际回复。';
+  if ((kind === 'probe' || kind === 'gemini_probe') && status === 200) return '连接测试已通过。请保存配置并新建对话，确认实际任务能正常结束。';
+  if (kind === 'models' || kind === 'gemini_models') return '已获取模型列表。请选择模型并新建对话，验证实际回复。';
+  if (kind === 'gemini') return prefix + '已转发至 Google，Gemini 跟随 WorkBuddy 的模型选择。';
   if (data.patched > 0) return prefix + '本次运行已修正过缓存明细，按响应或流式事件累计。请在 WorkBuddy 确认本轮任务正常结束。';
   return prefix + '已转发，暂未遇到需要修正的字段。如果 WorkBuddy 正常完成任务，无需操作。';
 }
@@ -234,7 +251,7 @@ function showRoute(data) {
   check.disabled = !online || checking;
   el('route').textContent = !online ? '未知' : port ? '本机代理 127.0.0.1:' + port : '直连';
   el('routeNote').textContent = !online ? '等待本机代理提供线路信息。'
-    : port ? '通过本机 HTTP 代理连接 api.openai.com。'
+    : port ? '通过本机 HTTP 代理连接模型服务。'
     : '遵循系统路由（含全局 VPN），不读取系统 HTTP 代理。';
   const issue = data?.last_issue || '';
   if (port === 0 && issue !== previousIssue && issue.startsWith('network')) el('guide').open = true;

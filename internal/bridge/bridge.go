@@ -22,9 +22,19 @@ var (
 )
 
 type generator = func(context.Context, string, string) (string, error)
+
+type geminiContextKey struct{}
+
+// IsGemini identifies a Google image call on the desktop side of a validated
+// connection. No model names, destinations or credentials cross this bridge.
+func IsGemini(ctx context.Context) bool { return ctx.Value(geminiContextKey{}) == true }
+
 type request struct {
 	Prompt string `json:"prompt"`
 	Shape  string `json:"shape"`
+	// The original two-field record remains OpenAI. Older desktops reject
+	// the extended record because receive requires a canonical encoding.
+	Gemini bool `json:"gemini,omitempty"`
 }
 type response struct {
 	Path  string `json:"path,omitempty"`
@@ -56,7 +66,7 @@ func SafeError(err error) error {
 
 func safeText(s string) bool {
 	return s != "" && len(s) <= 1024 && !strings.ContainsAny(s, "\x00\r\n") &&
-		!strings.Contains(strings.ToLower(s), "sk-")
+		!strings.Contains(strings.ToLower(s), "sk-") && !strings.Contains(s, "AIza") && !strings.Contains(s, "AQ.")
 }
 
 func validPath(s string) bool {
@@ -112,6 +122,9 @@ func handle(ctx context.Context, c net.Conn, generate generator) {
 	// consent or network I/O even while there is no response to write.
 	c.SetReadDeadline(time.Time{})
 	go func() { var b [1]byte; c.Read(b[:]); cancel() }()
+	if r.Gemini {
+		ctx = context.WithValue(ctx, geminiContextKey{}, true)
+	}
 	path, err := generate(ctx, r.Prompt, r.Shape)
 	result := response{Error: errFailed.Error()}
 	if err == nil && validPath(path) {

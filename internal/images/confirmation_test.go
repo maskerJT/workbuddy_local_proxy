@@ -81,7 +81,7 @@ func TestDesktopConfirmationOnlyAffectsDesktopRequests(t *testing.T) {
 				if _, err := s.generate(t.Context(), g, args); err == nil || asked != 0 || sent != 0 {
 					t.Fatal("desktop choice bypassed pending chat approval")
 				}
-				s.Begin(chatRequest(fakeImageToken))()
+				s.Begin(upstreamChatRequest(fakeImageToken))()
 			}
 			for range 2 {
 				s.generate(t.Context(), g, args)

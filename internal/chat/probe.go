@@ -112,7 +112,11 @@ func (test *connectionProbe) reply(w http.ResponseWriter, body []byte) bool {
 			}
 		}
 	}
-	if strings.TrimSpace(text.String()) == "" {
+	return test.writeText(w, reply.ID, reply.Model, reply.CreatedAt, text.String())
+}
+
+func (test *connectionProbe) writeText(w http.ResponseWriter, id, model string, created int64, text string) bool {
+	if strings.TrimSpace(text) == "" {
 		return false
 	}
 	object, field := "chat.completion", "message"
@@ -120,10 +124,10 @@ func (test *connectionProbe) reply(w http.ResponseWriter, body []byte) bool {
 		object, field = "chat.completion.chunk", "delta"
 	}
 	data, _ := json.Marshal(map[string]any{
-		"id": reply.ID, "model": reply.Model, "created": reply.CreatedAt, "object": object,
+		"id": id, "model": model, "created": created, "object": object,
 		"choices": []any{map[string]any{
 			"index": 0, "finish_reason": "stop",
-			field: map[string]string{"role": "assistant", "content": text.String()},
+			field: map[string]string{"role": "assistant", "content": text},
 		}},
 	})
 	if test.Stream {

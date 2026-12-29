@@ -8,7 +8,7 @@ static NSWindow *panel;
 static NSStatusItem *item;
 static NSMenuItem *metrics, *credential, *mcpStatus, *modelStatus;
 static BOOL stopping, preferAI=YES;
-static NSTextField *version, *summary, *endpoint, *mode, *tip, *notice, *modelHint;
+static NSTextField *version, *summary, *endpoint, *geminiEndpoint, *mode, *tip, *notice, *modelHint;
 static NSPopUpButton *model;
 static NSButton *fixModel;
 static NSTextField *chatBadge, *mcpBadge;
@@ -83,7 +83,7 @@ int wbApprove(const char *message){
         dispatch_sync(dispatch_get_main_queue(),^{
             if(stopping||!details||NSApp.modalWindow)return;
             NSRunningApplication *previous=NSWorkspace.sharedWorkspace.frontmostApplication;
-            accepted=question(@"允许 OpenAI 生成一张图片？",details,@"生成 1 张");
+            accepted=question(@"允许生成一张图片？",details,@"生成 1 张");
             if(NSApp.active && previous && !previous.terminated)[previous activateWithOptions:0];
         });
         return accepted;
@@ -153,7 +153,7 @@ void wbLaunch(int ai,int foreground){
     BOOL down=self.highlighted;
     NSRect r=NSInsetRect(self.bounds,0.5,0.5);
     NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:r xRadius:9 yRadius:9];
-    BOOL link=self.tag==WBPrompt;
+    BOOL link=self.tag==WBPrompt || self.tag==WBGeminiPrompt;
     NSColor *color=self.enabled?rgb(link?teal:(self.primary?white:ink)):rgb(0x78929A);
     [rgb(self.primary?(down?0x05564E:teal):(down?0xE0EEED:white)) setFill];[path fill];
     if(!link){[rgb(self.primary?teal:0xCDDCE0) setStroke];path.lineWidth=1;[path stroke];}
@@ -225,7 +225,7 @@ static NSTextField *valueRow(NSView *v,NSString *label,CGFloat y){
 
 static void buildWindow(id delegate){
     buttons=[NSMutableDictionary new];
-    NSRect bounds=NSMakeRect(0,0,684,616);
+    NSRect bounds=NSMakeRect(0,0,684,685);
     panel=[[NSWindow alloc] initWithContentRect:bounds styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|
           NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
     panel.releasedWhenClosed=NO;
@@ -247,16 +247,17 @@ static void buildWindow(id delegate){
     button(v,delegate,WBUpdate,@"检查并更新",@"arrow.triangle.2.circlepath",NSMakeRect(359,45,119,38)).toolTip=@"只检查适合本机的 Mac 版。确认后自动下载、校验、安装并重启。";
     button(v,delegate,WBLaunch,@"打开 WorkBuddy",@"arrow.up.right",NSMakeRect(488,45,170,38));
 
-    WBPlane *chat=box(v,NSMakeRect(26,106,632,193),17,white);
-    text(chat,@"GPT 对话",NSMakeRect(24,18,370,26),18,NSFontWeightSemibold,ink);
+    WBPlane *chat=box(v,NSMakeRect(26,106,632,264),17,white);
+    text(chat,@"对话代理",NSMakeRect(24,18,370,26),18,NSFontWeightSemibold,ink);
     chatBadge=badge(chat);
     summary=text(chat,@"",NSMakeRect(24,50,585,22),13.5,NSFontWeightRegular,muted);
-    endpoint=valueRow(chat,@"地址",79);
-    WBPlane *row=box(chat,NSMakeRect(24,129,458,37),8,0xF2F6F7);
-    text(row,@"模型",NSMakeRect(14,10,62,20),13,NSFontWeightMedium,muted);
+    endpoint=valueRow(chat,@"GPT",76);
+    endpoint.toolTip=@"在 WorkBuddy 使用 OpenAI 密钥，开启 Responses API，关闭自定义协议。";
+    WBPlane *row=box(chat,NSMakeRect(24,120,458,37),8,0xF2F6F7);
+    text(row,@"GPT 模型",NSMakeRect(14,10,62,20),13,NSFontWeightMedium,muted);
     model=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(76,5,166,27) pullsDown:NO];
     model.font=[NSFont monospacedSystemFontOfSize:13 weight:NSFontWeightMedium];
-    model.accessibilityLabel=@"对话模型";
+    model.accessibilityLabel=@"GPT 对话模型";
     model.toolTip=@"选择要复制的模型名。勾选「固定使用」后，本次对话转发才会使用所选模型。";
     model.target=delegate;model.action=@selector(selectModel:);
     [row addSubview:model];
@@ -267,14 +268,21 @@ static void buildWindow(id delegate){
     [row addSubview:fixModel];
     modelHint=text(row,@"",NSMakeRect(339,10,106,20),12,NSFontWeightMedium,muted);
     modelHint.alignment=NSTextAlignmentRight;
-    button(chat,delegate,WBAddress,@"复制地址",@"doc.on.doc",NSMakeRect(496,79,110,37));
-    button(chat,delegate,WBModel,@"复制模型",@"doc.on.doc",NSMakeRect(496,129,110,37));
+    button(chat,delegate,WBAddress,@"复制地址",@"doc.on.doc",NSMakeRect(496,76,110,37));
+    button(chat,delegate,WBModel,@"复制模型",@"doc.on.doc",NSMakeRect(496,120,110,37));
 
-    WBPlane *images=box(v,NSMakeRect(26,314,632,231),17,white);
+    geminiEndpoint=valueRow(chat,@"Gemini",164);
+    geminiEndpoint.toolTip=@"使用 Google AI Studio 密钥。Gemini 模型跟随 WorkBuddy，固定 GPT 不影响此地址。";
+    button(chat,delegate,WBGeminiAddress,@"复制地址",@"doc.on.doc",NSMakeRect(496,164,110,37));
+    text(chat,@"GPT 开启 Responses，Gemini 关闭。两者都关闭自定义协议。",NSMakeRect(24,218,425,23),13,NSFontWeightRegular,muted);
+    button(chat,delegate,WBGeminiModel,@"复制 Gemini 示例模型",@"doc.on.doc",NSMakeRect(444,211,162,34));
+
+    WBPlane *images=box(v,NSMakeRect(26,385,632,231),17,white);
     text(images,@"生图 MCP",NSMakeRect(24,18,160,26),18,NSFontWeightSemibold,ink);
     mcpBadge=badge(images);
-    WBButton *prompt=button(images,delegate,WBPrompt,@"复制生图指令",@"doc.on.doc",NSMakeRect(364,16,120,32));
+    WBButton *prompt=button(images,delegate,WBPrompt,@"复制 GPT 指令",@"doc.on.doc",NSMakeRect(186,16,133,32));
     prompt.toolTip=@"复制指定 openai_generate_image 的指令，在 WorkBuddy 里粘贴后补充图片描述。";
+    button(images,delegate,WBGeminiPrompt,@"复制 Nano Banana 指令",@"doc.on.doc",NSMakeRect(318,16,175,32)).toolTip=@"复制指定 gemini_generate_image 的指令，用 Google API 生成一张图片。";
     mode=text(images,@"",NSMakeRect(24,51,585,21),13.5,NSFontWeightRegular,muted);
     tip=text(images,@"",NSMakeRect(24,76,585,21),13.5,NSFontWeightRegular,teal);
     text(images,@"生图确认",NSMakeRect(24,119,91,24),14,NSFontWeightMedium,ink);
@@ -294,11 +302,11 @@ static void buildWindow(id delegate){
     button(images,delegate,WBShare,@"关闭复用",@"key",NSMakeRect(298,168,127,38));
     button(images,delegate,WBFolder,@"打开图片文件夹",@"folder",NSMakeRect(435,168,171,38));
 
-    notice=text(v,@"",NSMakeRect(28,565,493,40),13,NSFontWeightRegular,muted);
+    notice=text(v,@"",NSMakeRect(28,636,493,40),13,NSFontWeightRegular,muted);
     notice.lineBreakMode=NSLineBreakByWordWrapping;
     notice.maximumNumberOfLines=2;
     notice.cell.wraps=YES;
-    button(v,delegate,WBTest,@"检测网络",@"network",NSMakeRect(535,562,123,36));
+    button(v,delegate,WBTest,@"检测网络",@"network",NSMakeRect(535,632,123,36));
 }
 
 void wbRender(const char *data){
@@ -306,17 +314,19 @@ void wbRender(const char *data){
     if(!s)return;
     version.stringValue=[@"本地工作台    /    " stringByAppendingString:s[@"Version"]];
     endpoint.stringValue=s[@"Address"];
+    geminiEndpoint.stringValue=s[@"GeminiAddress"];
+    buttons[@(WBGeminiModel)].toolTip=[@"复制 " stringByAppendingString:s[@"GeminiExample"]];
     if(!model.numberOfItems)[model addItemsWithTitles:s[@"Models"]];
     [model selectItemAtIndex:[s[@"ModelIndex"] integerValue]];
     BOOL fixed=[s[@"ModelFixed"] boolValue];
     fixModel.state=fixed?NSControlStateValueOn:NSControlStateValueOff;
     modelHint.stringValue=fixed?@"仅本次运行":@"跟随 WorkBuddy";
     modelHint.textColor=rgb(fixed?teal:muted);
-    modelStatus.title=fixed?[@"本次固定  ·  " stringByAppendingString:model.titleOfSelectedItem]:@"模型  ·  跟随 WorkBuddy";
+    modelStatus.title=fixed?[@"GPT 固定  ·  " stringByAppendingString:model.titleOfSelectedItem]:@"模型  ·  跟随 WorkBuddy";
     summary.stringValue=s[@"Summary"];mode.stringValue=s[@"Mode"];tip.stringValue=s[@"Tip"];
     notice.stringValue=s[@"Notice"];notice.toolTip=notice.stringValue;
     CGFloat h=[notice sizeThatFits:NSMakeSize(493,41)].height;
-    notice.frame=NSMakeRect(28,round(580-MIN(h,41)/2),493,MIN(h+1,41));
+    notice.frame=NSMakeRect(28,round(650-MIN(h,41)/2),493,MIN(h+1,41));
     colorBadge(chatBadge,s[@"Chat"],[s[@"Healthy"] boolValue]);
     colorBadge(mcpBadge,s[@"MCP"],[s[@"Ready"] boolValue]);
     buttons[@(WBShare)].title=s[@"ShareAction"];
@@ -391,7 +401,8 @@ void wbRender(const char *data){
     credential=row(@"密钥复用",NULL,0);
     [bar addItem:NSMenuItem.separatorItem];
     row(@"打开 WorkBuddy AI",@selector(performControl:),WBLaunch);
-    row(@"复制生图指令",@selector(performControl:),WBPrompt);
+    row(@"复制 GPT 生图指令",@selector(performControl:),WBPrompt);
+    row(@"复制 Nano Banana 指令",@selector(performControl:),WBGeminiPrompt);
     row(@"打开图片文件夹",@selector(performControl:),WBFolder);
     [bar addItem:NSMenuItem.separatorItem];
     row(@"退出 WorkBuddy Proxy",@selector(exitProxy:),0);

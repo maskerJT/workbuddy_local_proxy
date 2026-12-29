@@ -115,3 +115,19 @@ func TestMacConfirmationRejectsUnsafePaths(t *testing.T) {
 		})
 	}
 }
+
+func TestLegacyOptInDoesNotAuthorizeNewProvider(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, confirmationDir)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "skip-image-confirmation"), []byte("skip-image-confirmation=1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var s Session
+	if s.LoadConfirmation() != nil || s.Confirmation() != AskEveryTime {
+		t.Fatal("previous consent must not cover a new billing provider")
+	}
+}

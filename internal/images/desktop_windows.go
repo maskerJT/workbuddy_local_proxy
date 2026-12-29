@@ -52,8 +52,8 @@ func confirmImage(ctx context.Context, a imageArgs) bool {
 	if len(preview) > 220 {
 		preview = append(preview[:220], '…')
 	}
-	caption, _ := syscall.UTF16PtrFromString("WorkBuddy Local Proxy · 确认 OpenAI 生图")
-	message, _ := syscall.UTF16PtrFromString(fmt.Sprintf("是否向 OpenAI 提交一次付费生图请求？\n\n%s · 1 张 PNG · %s · medium\n\n提示词预览\n「%s」\n\n将发送完整提示词，使用你的 OpenAI API 额度。\n只有你发起了这次生图时才选择“是”。", imageModel, a.size(), string(preview)))
+	caption, _ := syscall.UTF16PtrFromString("WorkBuddy Local Proxy · 确认 " + a.provider() + " 生图")
+	message, _ := syscall.UTF16PtrFromString(fmt.Sprintf("是否向 %s 提交一次付费生图请求？\n\n%s · 1 张 PNG\n\n提示词预览\n「%s」\n\n将发送完整提示词，使用你的 %s API 额度。\n只有你发起了这次生图时才选择“是”。", a.provider(), a.details(), string(preview), a.provider()))
 	// MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST.
 	result, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(message)), uintptr(unsafe.Pointer(caption)), 0x4|0x20|0x100|0x10000|0x40000)
 	return result == 6 && ctx.Err() == nil

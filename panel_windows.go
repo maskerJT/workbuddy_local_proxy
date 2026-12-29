@@ -70,35 +70,36 @@ func (a *desktop) paint(hwnd uintptr) {
 	c.text(84, 14, 228, 32, 3, ink, appTitle)
 	c.text(85, 46, 227, 22, 0, muted, "本地工作台     /     "+buildinfo.Version)
 	chatLabel, chatNote := a.chatInfo()
-	c.box(25, 84, 596, 181, 16, white)
-	c.text(52, 101, 380, 28, 2, ink, "GPT 对话")
-	if fixed := a.proxy.ModelOverride(); fixed != "" {
-		c.text(154, 101, 310, 28, 0, teal, "已固定 · "+fixed)
+	c.box(25, 78, 596, 218, 16, white)
+	c.text(52, 88, 100, 28, 2, ink, "对话代理")
+	c.text(154, 88, 319, 28, 0, muted, "仅在 WorkBuddy 的自定义模型中填写密钥")
+	c.pill(88, chatLabel, a.running && a.status.LastIssue == "")
+	c.text(52, 115, 542, 22, 0, muted, chatNote)
+	c.box(52, gptRow, 425, 34, 6, 0xf3f7f8)
+	c.text(64, gptRow, 60, 34, 0, muted, "GPT")
+	c.text(124, gptRow, 200, 34, 0, ink, endpoint)
+	c.text(342, gptRow, 130, 34, 0, teal, "开启 Responses")
+	c.box(52, modelRow, 293, 34, 6, 0xf3f7f8)
+	if a.modelIndex == 0 {
+		c.text(61, modelRow, 63, 34, 0, muted, "GPT 模型")
 	} else {
-		c.text(154, 101, 310, 28, 0, muted, "跟随 WorkBuddy")
+		c.text(61, modelRow, 63, 34, 0, teal, "GPT 固定")
 	}
-	c.pill(101, chatLabel, a.running && a.status.LastIssue == "")
-	c.text(52, 132, 542, 22, 0, muted, chatNote)
-	c.box(52, 163, 425, 34, 6, 0xf3f7f8)
-	c.text(65, 163, 60, 34, 0, muted, "地址")
-	c.text(127, 163, 342, 34, 1, ink, endpoint)
-	c.box(52, 210, 293, 34, 6, 0xf3f7f8)
-	c.text(65, 210, 58, 34, 0, muted, "模型")
+	c.box(52, geminiRow, 293, 34, 6, 0xf3f7f8)
+	c.text(64, geminiRow, 58, 34, 0, muted, "Gemini")
+	c.text(119, geminiRow, 223, 34, 0, ink, geminiEndpoint)
+	c.text(52, 261, 542, 24, 0, teal, "Gemini 始终跟随 WorkBuddy，请关闭 Responses 和自定义协议。")
 	imageState, mode := a.imageInfo()
-	c.box(25, 280, 596, 207, 16, white)
-	c.text(52, 297, 110, 28, 2, ink, "生图 MCP")
-	subtitle, color := a.profile.RelativePath(), uintptr(muted)
-	switch a.probeNote {
-	case probePassed:
-		subtitle, color = a.probeNote, teal
-	case probeFailed:
-		subtitle, color = a.probeNote, 0x9b3718
+	c.box(25, 307, 596, 187, 16, white)
+	c.text(52, promptRow+3, 104, 28, 2, ink, "生图 MCP")
+	c.pill(promptRow+3, imageState, a.connected || a.config == connector.Ready)
+	c.text(52, 349, 540, 22, 0, muted, mode)
+	hintColor := uintptr(teal)
+	if a.probeNote == probeFailed {
+		hintColor = 0x9b3718
 	}
-	c.text(174, 297, 300, 28, 0, color, subtitle)
-	c.pill(297, imageState, a.connected || a.config == connector.Ready)
-	c.text(52, 329, 540, 24, 0, muted, mode)
-	c.text(52, 352, 540, 24, 0, teal, a.imageHint())
-	c.text(52, 384, 104, 34, 0, ink, "生图确认")
+	c.text(52, 371, 540, 22, 0, hintColor, a.imageHint())
+	c.text(52, consentRow, 104, 34, 0, ink, "生图确认")
 	c.text(27, 505, 455, 40, 0, muted, a.notice)
 	gdi("BitBlt", dc, 0, 0, w, h, c.dc, 0, 0, 0xcc0020)
 	gdi("SelectObject", c.dc, original)

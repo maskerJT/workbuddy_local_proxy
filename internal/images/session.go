@@ -8,18 +8,24 @@ import (
 	"strings"
 	"sync"
 
+	"workbuddy_local_proxy/internal/bridge"
 	"workbuddy_local_proxy/internal/upstream"
 )
 
 // Session lives only in the desktop process. A connector can request an image
 // but cannot ask for the credential. No HTTP or MCP method can enable sharing.
 type Session struct {
-	mu           sync.Mutex
-	mode         Mode
-	confirmation Confirmation
-	key          []byte
-	epoch        uint64
-	cancel       context.CancelFunc
+	mu             sync.Mutex
+	confirmation   Confirmation
+	openai, gemini imageAccount
+	active         *imageAccount
+	cancel         context.CancelFunc
+}
+
+type imageAccount struct {
+	mode  Mode
+	key   []byte
+	epoch uint64
 }
 
 type Mode uint8
@@ -34,57 +40,75 @@ const (
 func (s *Session) Mode() Mode {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.mode
+	return s.openai.mode
 }
 
-func (s *Session) reset(mode Mode) {
-	if s.cancel != nil {
+func (s *Session) GeminiMode() Mode {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gemini.mode
+}
+
+func (s *Session) reset(account *imageAccount, mode Mode) {
+	if s.active == account {
 		s.cancel()
 	}
-	clear(s.key)
-	s.key = nil
-	s.epoch++
-	s.mode = mode
+	clear(account.key)
+	account.key = nil
+	account.epoch++
+	account.mode = mode
 }
 
-// Share is controlled by the local App. Turning it off drops the in-memory credential.
+// Share is controlled by the local App. Turning it off revokes both providers.
 func (s *Session) Share(enable bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	mode := Independent
 	if enable {
-		s.reset(Waiting)
-	} else {
-		s.reset(Independent)
+		mode = Waiting
 	}
+	s.reset(&s.openai, mode)
+	s.reset(&s.gemini, mode)
 }
 
-// Begin is called only for real Responses requests, before dispatch. A
-// successful upstream response must arrive in the same consent epoch.
+// Begin is called only for real chat requests, before dispatch. Each provider
+// has its own consent epoch so one account switch cannot replace the other.
 // Scoped organization/project headers cannot safely be dropped for billing.
 func (s *Session) Begin(req *http.Request) func() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.mode != Waiting && s.mode != Shared {
+	if req.Method != http.MethodPost || len(req.Header.Values("Authorization")) != 1 {
 		return nil
 	}
 	key, ok := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
-	eligible := ok && validImageKey(key) && req.Header.Get("OpenAI-Project") == "" && req.Header.Get("OpenAI-Organization") == ""
-	if !eligible && s.mode == Waiting {
+	var account *imageAccount
+	var eligible bool
+	switch req.URL.String() {
+	case upstream.BaseURL + "/v1/responses":
+		account = &s.openai
+		eligible = ok && validImageKey(key) && req.Header.Get("OpenAI-Project") == "" && req.Header.Get("OpenAI-Organization") == ""
+	case upstream.GoogleBaseURL + "/v1beta/openai/chat/completions":
+		account = &s.gemini
+		eligible = ok && upstream.ValidGeminiKey(key)
+	default:
 		return nil
 	}
-	epoch := s.epoch
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if account.mode != Shared && (account.mode != Waiting || !eligible) {
+		return nil
+	}
+	epoch := account.epoch
 	return func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.epoch != epoch {
+		if account.epoch != epoch {
 			return
 		}
-		if s.mode == Shared && (!eligible || string(s.key) != key) {
+		if account.mode == Shared && (!eligible || string(account.key) != key) {
 			// Never silently switch which account pays for a tool call.
-			s.reset(Changed)
-		} else if s.mode == Waiting {
-			s.key = []byte(key)
-			s.mode = Shared
+			s.reset(account, Changed)
+		} else if account.mode == Waiting {
+			account.key = []byte(key)
+			account.mode = Shared
 		}
 	}
 }
@@ -95,7 +119,7 @@ func (s *Session) Generate(ctx context.Context, prompt, shape string) (string, e
 	defer tr.CloseIdleConnections()
 	home, _ := os.UserHomeDir()
 	g := imageGenerator{home: home, transport: tr, credential: readImageCredential, confirm: confirmImage}
-	return s.generate(ctx, g, imageArgs{Prompt: prompt, Shape: shape})
+	return s.generate(ctx, g, imageArgs{Prompt: prompt, Shape: shape, gemini: bridge.IsGemini(ctx)})
 }
 
 func (s *Session) generate(ctx context.Context, g imageGenerator, args imageArgs) (string, error) {
@@ -104,13 +128,22 @@ func (s *Session) generate(ctx context.Context, g imageGenerator, args imageArgs
 		s.mu.Unlock()
 		return "", errors.New("已有生图请求在处理。")
 	}
-	var key string
-	switch s.mode {
+	account := &s.openai
+	if args.gemini {
+		account = &s.gemini
+	}
+	switch account.mode {
+	case Independent:
+		if args.gemini {
+			s.mu.Unlock()
+			return "", errors.New("Nano Banana 需要在 WorkBuddy Proxy 中开启密钥复用，并用 Gemini 成功发送一条普通对话。")
+		}
 	case Waiting, Changed:
 		s.mu.Unlock()
-		return "", errors.New("请在 WorkBuddy Proxy 中确认本次复用，并用已配置的自定义模型成功发送一条普通对话。")
+		return "", errors.New("请在 WorkBuddy Proxy 中确认密钥复用，并用 " + args.provider() + " 自定义模型成功发送一条普通对话。")
 	case Shared:
-		key = string(s.key)
+		key := string(account.key)
+		g.credential = func() (string, error) { return key, nil }
 	}
 	// Snapshot the desktop preference for this call only. A pending prompt
 	// still requires an answer, and a standalone generator always prompts.
@@ -118,16 +151,13 @@ func (s *Session) generate(ctx context.Context, g imageGenerator, args imageArgs
 		g.confirm = func(ctx context.Context, _ imageArgs) bool { return ctx.Err() == nil }
 	}
 	job, cancel := context.WithCancel(ctx)
-	s.cancel = cancel
+	s.active, s.cancel = account, cancel
 	s.mu.Unlock()
 	defer func() {
 		cancel()
 		s.mu.Lock()
-		s.cancel = nil
+		s.active, s.cancel = nil, nil
 		s.mu.Unlock()
 	}()
-	if key != "" {
-		g.credential = func() (string, error) { return key, nil }
-	}
 	return g.generate(job, args)
 }

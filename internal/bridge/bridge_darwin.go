@@ -165,7 +165,7 @@ func Listen(ctx context.Context, generate generator) (io.Closer, error) {
 	return s, nil
 }
 
-func Generate(ctx context.Context, prompt, shape string) (string, error) {
+func Generate(ctx context.Context, prompt, shape string, gemini bool) (string, error) {
 	path, err := macEndpoint(false)
 	if err != nil {
 		return "", err
@@ -190,5 +190,5 @@ func Generate(ctx context.Context, prompt, shape string) (string, error) {
 		conn.Close()
 		return "", errPeer
 	}
-	return exchange(ctx, c, request{Prompt: prompt, Shape: shape})
+	return exchange(ctx, c, request{Prompt: prompt, Shape: shape, Gemini: gemini})
 }

@@ -1,4 +1,4 @@
-// Package images exposes a local, consent-gated OpenAI image generator over stdio MCP.
+// Package images exposes local, consent-gated OpenAI and Gemini generators over stdio MCP.
 package images
 
 import (
@@ -42,13 +42,17 @@ func Serve(port int, desktop bool) error {
 	generate := func(ctx context.Context, a imageArgs) (string, error) {
 		// Explicit per-connector proxy routes keep their independent credential.
 		if port == 0 {
-			path, err := bridge.Generate(ctx, a.Prompt, a.Shape)
+			path, err := bridge.Generate(ctx, a.Prompt, a.Shape, a.gemini)
 			if !errors.Is(err, bridge.ErrOffline) {
 				return path, err
 			}
 			if desktop {
 				return "", errors.New("请先打开 WorkBuddy Proxy 桌面应用。")
 			}
+		}
+		if a.gemini {
+			// Never consult Windows' independent OpenAI credential for Google.
+			return "", errors.New("Nano Banana 需要打开 WorkBuddy Proxy 桌面应用，并使用不带 -proxy-port 的连接器。")
 		}
 		return g.generate(ctx, a)
 	}

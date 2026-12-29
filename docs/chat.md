@@ -1,8 +1,20 @@
-# 在 WorkBuddy 中使用 GPT 聊天
+# 在 WorkBuddy 中使用 Gemini 和 GPT
+
+## Gemini 对话
+
+在 WorkBuddy 选择自定义模型，地址用 `http://127.0.0.1:8765/gemini/v1`，模型名可用 `gemini-3.8-flash` 或 [Google 提供的其他 Gemini 对话模型](https://aistudio.google.com/docs/models)。在此配置中填写 [AI Studio API Key](https://aistudio.google.com/api-keys)，开启工具调用，关闭 **Responses API** 和 **自定义协议**。模型 ID 以 `gemini-` 开头，勿附加 `models/`。切换或固定 GPT 不会覆盖 Gemini。
+
+若客户端要求完整路径，开启自定义协议，地址改成 `http://127.0.0.1:8765/gemini/v1/chat/completions`，保持 Responses API 关闭。代理连接 [Google 官方兼容接口](https://aistudio.google.com/docs/openai)。保存后新建对话，选中 Gemini，发一句「只回复 OK」。成功后桌面版会显示 Google 密钥复用状态，可继续用 [Nano Banana 生图](images.md)。
+
+- 连接测试会使用 API 额度。单条固定的 1 token 测试以最多 128 tokens 发送，不触发生图密钥复用。
+- 400 或 404 时检查模型名、地址、协议及工具历史。若旧对话缺失工具签名，请新建对话。401 或 403 时核对 Google 密钥、项目访问权限和地区。429 时查看 [AI Studio](https://aistudio.google.com/) 中的项目限额和余额。
+- 502 时查看桌面「检测网络」结果。它仅向两家模型列表发出无密钥请求，不代表已验证模型权限。命令行状态页的检测按钮仅检查 OpenAI。
+
+## GPT 对话
 
 如果回答已经显示，任务结束时却弹出 `Custom model error · 10000`，请核对日志中的 `inputTokensDetails`、`cache_write_tokens_details` 和 `expected number, received object`。本程序处理这类用量明细解析错误。其他原因也会触发 10000。
 
-## 首次配置
+### 首次配置 GPT
 
 **桌面版每次启动默认开启[本次密钥复用](images.md#本次复用的范围)**。符合条件的聊天密钥会暂存在主进程内存中，供生图使用。只想聊天时可在发送第一条消息前点击「关闭复用」，也可跳过添加生图连接器。原命令行聊天代理不保留生图用的密钥。
 
@@ -29,8 +41,8 @@
 
 桌面窗口可查看聊天状态。需要详细统计时，可以手动打开[本机状态页](http://127.0.0.1:8765/)。状态页每 3 秒更新，重启程序后统计清零。转发次数包含连接测试，修正次数按实际改写的 JSON 响应或流式事件累计。
 
-- **桌面窗口或本机状态页的网络检测** 只向 `https://api.openai.com/v1/models` 发送一次无密钥的 GET 请求，不调用模型。收到 401 通常表示已经到达认证入口。
-- **WorkBuddy 的连接测试** 可能使用 Chat Completions 格式。代理仅对固定单条 `Reply with OK.`、上限 1 token 的测试做兼容转换。每次会向所选模型发送一次真实 Responses 请求，设置 `store: false`，输出最多 128 个 token（含推理），消耗 API 额度。只有收到已完成且带文本的响应才返回成功。测试不会触发生图密钥复用。
+- **本机状态页的 OpenAI 网络检测** 只向 `https://api.openai.com/v1/models` 发送一次无密钥的 GET 请求，不调用模型。收到 401 通常表示已经到达认证入口。
+- **WorkBuddy 的 GPT 连接测试** 可能使用 Chat Completions 格式。代理仅对固定单条 `Reply with OK.`、上限 1 token 的测试做兼容转换。每次会向所选模型发送一次真实 Responses 请求，设置 `store: false`，输出最多 128 个 token（含推理），消耗 API 额度。只有收到已完成且带文本的响应才返回成功。测试不会触发生图密钥复用。
 - **新建任务发送普通对话** 可以验证整条链路。HTTP 200 只表明已收到成功响应头，流式任务仍可能中断。正常完成而修正为 0，通常是这次没有需要处理的用量明细。
 
 ## 遇到 502 或无法连接 OpenAI

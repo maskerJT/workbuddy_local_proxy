@@ -254,6 +254,7 @@ func TestCheckMCPRejectsBadReplies(t *testing.T) {
 	for _, tc := range []struct{ from, to string }{
 		{"workbuddy-local-proxy", "other"},
 		{"openai_generate_image", "other"},
+		{"gemini_generate_image", "other"},
 		{`"id":2`, `"id":3`},
 		{`"id":2`, `"error":{},"id":2`},
 		{`"id":1`, `"id":1,"error":"private"`},
@@ -277,4 +278,34 @@ func TestProbeCannotGenerate(t *testing.T) {
 	c.initialize(t)
 	c.send(t, mcpCall)
 	c.expect(t, `"code":-32601`)
+}
+
+func TestGeminiMCPTool(t *testing.T) {
+	var calls atomic.Int32
+	c := newImageClient(t, func(_ context.Context, a imageArgs) (string, error) {
+		calls.Add(1)
+		if !a.gemini || a.Prompt != "secret prompt" || a.Shape != "portrait" {
+			t.Error("wrong provider or arguments")
+		}
+		return "/tmp/google.png", nil
+	})
+	c.initialize(t)
+	c.send(t, `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`)
+	c.expect(t, `"name":"openai_generate_image"`, `"name":"gemini_generate_image"`, "Nano Banana")
+	call := strings.Replace(mcpCall, imageToolName, geminiToolName, 1)
+	for _, bad := range []string{
+		strings.Replace(call, `"shape":"portrait"`, `"shape":"portrait","gemini":false`, 1),
+		strings.Replace(call, `"shape":"portrait"`, `"shape":"portrait","model":"other"`, 1),
+		strings.Replace(call, `"arguments":`, `"name":"openai_generate_image","arguments":`, 1),
+	} {
+		c.send(t, bad)
+		c.expect(t, `"code":-32602`)
+	}
+	c.send(t, call)
+	c.expect(t, `"isError":false`, `"text":"/tmp/google.png"`)
+	c.send(t, mcpCall)
+	c.expect(t, `"code":-32600`)
+	if calls.Load() != 1 {
+		t.Fatal("unexpected billable calls")
+	}
 }

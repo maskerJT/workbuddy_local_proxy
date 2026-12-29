@@ -15,11 +15,16 @@ import (
 )
 
 const imageToolName = "openai_generate_image"
+const geminiToolName = "gemini_generate_image"
 
-func imageTool() map[string]any {
+func imageTool(gemini bool) map[string]any {
+	name, provider := imageToolName, "OpenAI"
+	if gemini {
+		name, provider = geminiToolName, "Google Gemini（Nano Banana 3）"
+	}
 	return map[string]any{
-		"name":        imageToolName,
-		"description": "仅在用户明确要求生图时调用用户的 OpenAI API，消耗 API 额度。每次生成一张 PNG，只返回本机文件绝对路径，不回传图像字节。出错时请告知用户，不要自动重试或改用 WorkBuddy 原生 ImageGen。",
+		"name":        name,
+		"description": "仅在用户明确要求使用 " + provider + " 生图时调用，消耗对应 API 额度。每次生成一张 PNG，只返回本机文件绝对路径。出错时请告知用户，不要自动重试、切换服务商或改用 WorkBuddy 原生 ImageGen。",
 		"inputSchema": map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"prompt"},
 			"properties": map[string]any{
@@ -74,14 +79,15 @@ func mcpID(raw []byte) any {
 
 func parseImageCall(raw []byte) (imageArgs, bool) {
 	params := mcpObject(raw, "name", "arguments", "_meta")
-	if mcpString(params["name"]) != imageToolName {
+	name := mcpString(params["name"])
+	if name != imageToolName && name != geminiToolName {
 		return imageArgs{}, false
 	}
 	if meta := params["_meta"]; len(meta) != 0 && meta[0] != '{' {
 		return imageArgs{}, false
 	}
 	args := mcpObject(params["arguments"], "prompt", "shape")
-	a := imageArgs{Prompt: mcpString(args["prompt"]), Shape: mcpString(args["shape"])}
+	a := imageArgs{Prompt: mcpString(args["prompt"]), Shape: mcpString(args["shape"]), gemini: name == geminiToolName}
 	if strings.TrimSpace(a.Prompt) == "" || strings.ContainsRune(a.Prompt, 0) || utf8.RuneCountInString(a.Prompt) > maxImagePrompt {
 		return imageArgs{}, false
 	}
@@ -101,7 +107,7 @@ func mcpResult(id, result any) map[string]any {
 
 func imageToolResult(id any, text string, failed bool) map[string]any {
 	if failed {
-		text += " 请勿自动重试或改用 WorkBuddy 原生 ImageGen。"
+		text += " 请勿自动重试、切换服务商或改用 WorkBuddy 原生 ImageGen。"
 	}
 	return mcpResult(id, map[string]any{
 		"content": []any{map[string]string{"type": "text", "text": text}},
@@ -167,14 +173,14 @@ func (s *imageMCP) handle(ctx context.Context, line []byte) map[string]any {
 			return mcpError(id, -32002, "请先完成 MCP 初始化")
 		}
 		if method == "tools/list" {
-			return mcpResult(id, map[string]any{"tools": []any{imageTool()}})
+			return mcpResult(id, map[string]any{"tools": []any{imageTool(false), imageTool(true)}})
 		}
 		if s.generate == nil {
 			return mcpError(id, -32601, "自检时仅支持工具发现")
 		}
 		args, ok := parseImageCall(params)
 		if !ok {
-			return mcpError(id, -32602, "请使用 openai_generate_image，提供有效的 prompt 和可选的 shape")
+			return mcpError(id, -32602, "请使用 openai_generate_image 或 gemini_generate_image，提供有效的 prompt 和可选的 shape")
 		}
 		if s.used[id] {
 			return mcpError(id, -32600, "重复的生图请求 ID")
@@ -302,7 +308,8 @@ func CheckMCP(run func(input io.Reader, output io.Writer) error) error {
 		return errors.New("MCP 握手失败，请检查代理版本。")
 	}
 	if decoder.Decode(&list) != nil || list.JSONRPC != "2.0" || list.ID != 2 || list.Error != nil ||
-		len(list.Result.Tools) != 1 || list.Result.Tools[0].Name != imageToolName || decoder.Decode(new(any)) != io.EOF {
+		len(list.Result.Tools) != 2 || list.Result.Tools[0].Name != imageToolName ||
+		list.Result.Tools[1].Name != geminiToolName || decoder.Decode(new(any)) != io.EOF {
 		return errors.New("MCP 工具列表异常，请检查代理版本。")
 	}
 	return nil

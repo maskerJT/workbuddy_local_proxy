@@ -13,9 +13,9 @@ WorkBuddy Local Proxy    |    Windows 桌面版
    如果旧版连接器指向其他位置，点“复制配置”并在 WorkBuddy 内更新。
    Windows 中文版 5.13.1 和 5.13.2 在“发现 → 插件 → 我的 → 添加 → 自定义连接器”中管理 MCP。
    未列出时，点“添加 MCP”核对路径，已有配置可调整缩进后保存并返回列表。
-   确认程序路径可信，再点击“信任”并启用 openai-images，查看 1/1 个工具已启用。
+   确认程序路径可信，再点击“信任”并启用 openai-images，查看 2/2 个工具已启用。
    “已配置”表示配置匹配，“已连接”表示握手完成且会话仍在，空闲后可显示“已握手”。
-   WorkBuddy 绿灯且显示 1/1 时，无需反复重连。“检测 MCP”只离线检查本机程序
+   WorkBuddy 绿灯且显示 2/2 时，无需反复重连。“检测 MCP”只离线检查本机程序
    的握手与工具列表，不消耗额度，也不验证客户端授权或密钥。
 
 3. 已配置聊天模型的用户无需重填。首次设置请在 WorkBuddy 里填写：
@@ -24,7 +24,13 @@ WorkBuddy Local Proxy    |    Windows 桌面版
    密钥     仅在 WorkBuddy 的模型设置中填写自己的 OpenAI API Key
    开启 OpenAI Responses API 和工具调用，关闭自定义协议。
 
-   默认“跟随 WorkBuddy”。“复制 Sol”和“复制 Astra”仅复制模型 ID。
+   如需 Google Gemini，请另建一个自定义模型，保留原 GPT 配置。
+   地址     http://127.0.0.1:8765/gemini/v1
+   模型     gemini-3.8-flash（示例，以 Google AI Studio 中的可用模型为准）
+   密钥     在 WorkBuddy 中填写 Google AI Studio 密钥
+   关闭 OpenAI Responses API 和自定义协议，开启工具调用。Gemini 始终跟随 WorkBuddy。
+
+   GPT 默认“跟随 WorkBuddy”。“复制 Sol”和“复制 Astra”仅复制模型 ID。
    下拉选择具体模型并确认后，本次运行中这两个模型的后续对话都将使用所选模型。
    费用可能变化。选回“跟随 WorkBuddy”立即解除固定，重启代理也会恢复跟随。
 
@@ -36,6 +42,13 @@ WorkBuddy Local Proxy    |    Windows 桌面版
    只调用一次 openai_generate_image，生成横版水彩雪山日出，返回路径。
    如果工具不可用或出错就停止。不要自动重试或使用内置 ImageGen。
 
+   用 Nano Banana 3 生图时，请先通过 Gemini 地址成功对话一次，确认 Google 正在复用。
+   可以在任意支持工具调用的对话发送以下指令。
+   请先查找 openai-images，只调用一次 gemini_generate_image 生成一张海边日落。
+   请返回保存路径，失败就停止，不重试，不使用其他生图工具。
+   若仍只有一个工具，请重连 openai-images 或更新其程序路径到新版桌面应用。
+
+   确认设置对两个工具同时生效。升级到 0.7.0 后请重新选择免确认。
    默认每次生成前都要确认。请拒绝内置 ImageGen 的积分提示。
    主页可选“本次免确认”（退出后恢复）或“始终免确认”（当前用户重启仍有效）。
    免确认会直接发送完整提示词，可能产生多笔 API 费用。选“每次确认”可恢复。
@@ -49,17 +62,18 @@ WorkBuddy Local Proxy    |    Windows 桌面版
 旧版独立模式
    workbuddy-local-proxy.exe  仅启动聊天代理，保留终端和网页
    Start-with-proxy.cmd       手动选择本机 HTTP 代理
-   Setup-Images.cmd           用独立的生图凭据配置 stdio MCP
+   Setup-Images.cmd           用独立的 OpenAI 生图凭据配置 stdio MCP
    Remove-Images-Key.cmd      确认后删除独立生图凭据
    wbproxy check              离线自检（命令行安装用户）
 
 安全
-   聊天代理只向 api.openai.com 转发，不将聊天密钥写入磁盘。若程序提示端口被占用，
+   聊天只按地址向 api.openai.com 或 generativelanguage.googleapis.com 转发，不将聊天密钥写入磁盘。若程序提示端口被占用，
    请先确认原代理仍在运行或改用其他端口，确认前不要发送任何请求。
    请勿在状态页或 GitHub Issue 输入密钥。首次使用前可核对发布页 SHA256SUMS.txt。
 
 恢复官方直连
-   先将 WorkBuddy 地址改回 https://api.openai.com/v1，保持 Responses API 开启。
+   GPT 将 WorkBuddy 地址改回 https://api.openai.com/v1，保持 Responses API 开启。
+   Gemini 地址改为 https://generativelanguage.googleapis.com/v1beta/openai/，关闭 Responses API。
    完成后再关闭代理窗口。下次使用代理时先启动程序。
 
 源码与故障排查    https://github.com/maskerJT/workbuddy_local_proxy

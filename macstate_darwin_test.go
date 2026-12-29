@@ -24,16 +24,16 @@ func TestMacStatusAndActions(t *testing.T) {
 		{connector.Ready, true, images.Shared, "已连接", "检查配置", "关闭复用"},
 		{connector.Ready, false, images.Waiting, "已配置", "检查配置", "关闭复用"},
 		{connector.Missing, false, images.Independent, "待接入", "接入生图", "开启复用"},
-		{connector.Conflict, false, images.Changed, "核对配置", "检查配置", "开启复用"},
+		{connector.Conflict, false, images.Changed, "核对配置", "检查配置", "重置复用"},
 	} {
-		v := dashboard(s, tt.state, tt.live, tt.key, images.AskEveryTime)
+		v := dashboard(s, tt.state, tt.live, tt.key, tt.key, images.AskEveryTime)
 		if v.MCP != tt.label || v.ConfigAction != tt.config || v.ShareAction != tt.share || !v.Healthy || !strings.Contains(v.Summary, "HTTP 200") || v.Choice != images.AskEveryTime {
 			t.Fatal(v)
 		}
 	}
 	s.LastIssue = "network"
 	s.LastStatus = 502
-	d := dashboard(s, connector.Ready, false, images.Shared, images.SkipThisRun)
+	d := dashboard(s, connector.Ready, false, images.Shared, images.Waiting, images.SkipThisRun)
 	if d.Healthy || !strings.Contains(d.Summary, "网络") || d.Choice != images.SkipThisRun {
 		t.Fatal(d)
 	}
@@ -101,4 +101,16 @@ func TestMacModelSelection(t *testing.T) {
 	}
 	a = newDesktop()
 	check(sol, "")
+}
+
+func TestMacGeminiStatusAndActions(t *testing.T) {
+	st := chat.Status{LastKind: "gemini", LastStatus: 200, Requests: 1}
+	v := dashboard(st, connector.Ready, true, images.Waiting, images.Shared, images.AskEveryTime)
+	if !strings.Contains(v.Summary, "Gemini") || !strings.Contains(v.Mode, "Google  ·  正在复用") || !strings.Contains(v.Mode, "OpenAI  ·  等待对话") || v.GeminiAddress != "http://127.0.0.1:8765/gemini/v1" || v.Address == v.GeminiAddress {
+		t.Fatal(v)
+	}
+	v = dashboard(st, connector.Ready, true, images.Shared, images.Changed, images.AskEveryTime)
+	if v.ShareAction != "重置复用" || !strings.Contains(geminiInstruction, "gemini_generate_image") || strings.Contains(geminiInstruction, "openai_generate_image") {
+		t.Fatal(v)
+	}
 }

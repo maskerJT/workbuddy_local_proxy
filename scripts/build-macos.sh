@@ -35,19 +35,19 @@ inputs=(
     LICENSE go.mod go.sum scripts/build-macos.sh scripts/build-macos-icon.sh
     packaging/macos/{Info.plist,Proxy.icns,ProxyKey.png,README.md,Go-LICENSE}
     app_darwin.go macstate_darwin.go macstate_darwin_test.go native_darwin.m controls_darwin.h
-    cli.go desktop_other.go desktop_workbuddy_other.go main.go proxy_port.go server.go
-    cli_test.go mcp_mac_darwin_test.go outbound_test.go
+    cli.go desktop_other.go desktop_workbuddy_other.go main.go providers.go proxy_port.go server.go
+    cli_test.go mcp_mac_darwin_test.go outbound_test.go providers_test.go
     internal/bridge/{bridge,bridge_darwin,bridge_test}.go
     internal/buildinfo/version_darwin.go
     internal/chat/index.html
-    internal/chat/{diagnose,model,probe,proxy,request,response,transform}.go
-    internal/chat/{diagnose,model,probe,proxy,transform}_test.go
+    internal/chat/{diagnose,gemini,gemini_signatures,model,probe,proxy,request,response,transform}.go
+    internal/chat/{diagnose,gemini,model,probe,proxy,transform}_test.go
     internal/connector/{config,files,files_unix,profiles,connector_test,profiles_test}.go
     internal/images/{commands,confirmation,confirmation_darwin,credential_other,desktop_other}.go
-    internal/images/{generate,mcp,session,signal_darwin}.go
-    internal/images/{confirmation,confirmation_darwin,generate,mcp,session}_test.go
+    internal/images/{gemini,generate,mcp,session,signal_darwin}.go
+    internal/images/{confirmation,confirmation_darwin,gemini,generate,mcp,session}_test.go
     internal/update/{release,download_test,install_darwin,install_darwin_test,channel_darwin,channel_darwin_test}.go
-    internal/upstream/{errors,errors_test,transport}.go
+    internal/upstream/{errors,errors_test,google,google_test,transport}.go
 )
 stage=$(mktemp -d "$out/.build-macos.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT

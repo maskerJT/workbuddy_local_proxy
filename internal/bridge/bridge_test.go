@@ -31,7 +31,7 @@ func TestRoundTrip(t *testing.T) {
 			}
 			return tc.path, tc.err
 		})
-		got, err := exchange(t.Context(), b, request{"红色\n圆", "square"})
+		got, err := exchange(t.Context(), b, request{Prompt: "红色\n圆", Shape: "square"})
 		if tc.want == "" {
 			if got != path || err != nil {
 				t.Fatal("round trip failed")
@@ -77,12 +77,44 @@ func TestClientCancel(t *testing.T) {
 		close(done)
 		return "", job.Err()
 	})
-	if _, err := exchange(ctx, b, request{"test", ""}); err == nil || errors.Is(err, ErrOffline) {
+	if _, err := exchange(ctx, b, request{Prompt: "test"}); err == nil || errors.Is(err, ErrOffline) {
 		t.Fatal("unexpected fallback")
 	}
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("generator did not cancel")
+	}
+}
+
+func TestProviderSurvivesBridge(t *testing.T) {
+	for _, google := range []bool{false, true} {
+		a, b := net.Pipe()
+		go handle(t.Context(), a, func(ctx context.Context, prompt, shape string) (string, error) {
+			if IsGemini(ctx) != google || prompt != "sample" || shape != "portrait" {
+				t.Error("incorrect provider or arguments")
+			}
+			return "", SafeError(errors.New("AIzafake"))
+		})
+		_, err := exchange(t.Context(), b, request{Prompt: "sample", Shape: "portrait", Gemini: google})
+		if err == nil || err.Error() != errFailed.Error() {
+			t.Fatal("exposed upstream secret")
+		}
+	}
+}
+
+func TestOldBridgeRejectsGemini(t *testing.T) {
+	a, b := net.Pipe()
+	defer b.Close()
+	go func() {
+		defer a.Close()
+		io.WriteString(a, `{"prompt":"test","shape":"square","gemini":true}`+"\n")
+	}()
+	var legacy struct {
+		Prompt string `json:"prompt"`
+		Shape  string `json:"shape"`
+	}
+	if receive(b, &legacy) {
+		t.Fatal("old client could bill an OpenAI account for a Gemini request")
 	}
 }

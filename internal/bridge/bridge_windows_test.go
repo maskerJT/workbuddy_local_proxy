@@ -27,7 +27,7 @@ func testEndpoint(t *testing.T) (endpoint, string) {
 
 func TestWindowsPipe(t *testing.T) {
 	ep, exe := testEndpoint(t)
-	req := request{"sample", "portrait"}
+	req := request{Prompt: "sample", Shape: "portrait"}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	if _, err := ep.generate(ctx, req, exe); !errors.Is(err, ErrOffline) {
@@ -71,7 +71,7 @@ func TestWindowsImpostorGetsNoPrompt(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	_, err = ep.generate(ctx, request{"sample", ""}, "not-this-process.exe")
+	_, err = ep.generate(ctx, request{Prompt: "sample"}, "not-this-process.exe")
 	if !errors.Is(err, errPeer) {
 		t.Fatal("accepted impostor", err)
 	}
@@ -98,7 +98,7 @@ func TestWindowsBusyDoesNotQueueOrFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	req := request{"sample", "portrait"}
+	req := request{Prompt: "sample", Shape: "portrait"}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

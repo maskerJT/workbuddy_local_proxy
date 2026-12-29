@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	macEndpoint      = "http://127.0.0.1:8765/v1"
-	imageInstruction = "请只调用 openai-images 的 openai_generate_image 工具生成一张图片。不要使用内置 ImageGen，不要自动重试。工具不可用时请直接告诉我。图片描述："
-	macHint          = "本机直连 · 关闭窗口后继续运行，按 ⌘Q 退出。"
+	macEndpoint       = "http://127.0.0.1:8765/v1"
+	macGeminiEndpoint = "http://127.0.0.1:8765/gemini/v1"
+	macHint           = "本机直连 · 关闭窗口后继续运行，按 ⌘Q 退出。"
 )
 
 // Menu order matches the contiguous WBSelectSol and WBSelectAstra actions.
@@ -25,6 +25,7 @@ var macModels = [...]string{chat.SolModel, chat.AstraModel}
 // settings file or HTTP body is part of this status representation.
 type macDashboard struct {
 	Version, Address, Chat, Summary, MCP, Mode, Tip, Notice string
+	GeminiAddress, GeminiExample                            string
 	Models                                                  [len(macModels)]string
 	ModelIndex                                              int
 	ModelFixed                                              bool
@@ -53,8 +54,8 @@ func macProfile(home, exe string) connector.Profile {
 	return connector.Both
 }
 
-func dashboard(st chat.Status, state connector.State, connected bool, mode images.Mode, choice images.Confirmation) macDashboard {
-	d := macDashboard{Version: buildinfo.Version, Address: macEndpoint, Models: macModels, Chat: "代理运行中", Healthy: st.LastIssue == "", Choice: choice, ShareAction: "关闭复用", ConfigAction: "检查配置", UpdateAction: "检查并更新"}
+func dashboard(st chat.Status, state connector.State, connected bool, mode, gemini images.Mode, choice images.Confirmation) macDashboard {
+	d := macDashboard{Version: buildinfo.Version, Address: macEndpoint, GeminiAddress: macGeminiEndpoint, GeminiExample: geminiExample, Models: macModels, Chat: "代理运行中", Healthy: st.LastIssue == "", Choice: choice, ShareAction: "关闭复用", ConfigAction: "检查配置", UpdateAction: "检查并更新"}
 	last := "等待首条对话"
 	if st.LastStatus != 0 {
 		last = fmt.Sprintf("HTTP %d", st.LastStatus)
@@ -72,11 +73,14 @@ func dashboard(st chat.Status, state connector.State, connected bool, mode image
 			last += " · 检查模型配置"
 		}
 	}
+	if st.LastKind == "gemini" {
+		last = "Gemini · " + last
+	}
 	d.Summary = fmt.Sprintf("已转发 %d 次   ·   已修正 %d 次   ·   %s", st.Requests, st.Patched, last)
 	switch {
 	case connected && state == connector.Ready:
 		d.MCP, d.Ready = "已连接", true
-		d.Tip = "握手已完成。生图时指定 openai_generate_image。"
+		d.Tip = "已握手。升级后若只看到一个工具，请在 WorkBuddy 中重连 openai-images。"
 	case state == connector.Ready:
 		d.MCP, d.Ready = "已配置", true
 		d.Tip = "openai-images 按需连接。首次使用请在 WorkBuddy 中信任并启用。"
@@ -87,17 +91,28 @@ func dashboard(st chat.Status, state connector.State, connected bool, mode image
 		d.MCP = "核对配置"
 		d.Tip = "请检查 openai-images 的路径和启用状态，现有配置会保留。"
 	}
-	switch mode {
-	case images.Shared:
-		d.Mode = "正在复用本次聊天密钥，生图将使用 OpenAI API 额度。"
-	case images.Waiting:
-		d.Mode = "密钥复用已开启。请用自定义模型聊一句，密钥仅保留在内存中。"
-	case images.Independent:
-		d.Mode = "已清除复用密钥。重新开启复用并成功对话后才可生图。"
+	d.Mode = "OpenAI  ·  " + keyState(mode) + "       Google  ·  " + keyState(gemini)
+	switch {
+	case mode == images.Changed || gemini == images.Changed:
+		d.ShareAction = "重置复用"
+		d.Tip = "密钥已更换。核对账号后重置复用，两家都需要重新对话。"
+	case mode == images.Independent:
 		d.ShareAction = "开启复用"
-	case images.Changed:
-		d.Mode = "检测到聊天密钥变更，已暂停复用。请核对账号后重新开启。"
-		d.ShareAction = "开启复用"
+	default:
+		d.Mode += "       密钥仅保留在内存中"
 	}
 	return d
+}
+
+func keyState(mode images.Mode) string {
+	switch mode {
+	case images.Shared:
+		return "正在复用"
+	case images.Waiting:
+		return "等待对话"
+	case images.Changed:
+		return "密钥变更"
+	default:
+		return "已关闭"
+	}
 }

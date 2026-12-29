@@ -48,7 +48,35 @@ func (p *Proxy) diagnose(w http.ResponseWriter, r *http.Request) {
 
 // Use a fresh connection on the configured route, including DNS and TLS.
 func (p *Proxy) CheckNetwork(ctx context.Context) (int, string) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, upstream.BaseURL+"/v1/models", nil)
+	return p.checkEndpoint(ctx, false)
+}
+
+// CheckNetworks only runs on an explicit desktop action. The two independent
+// probes share a deadline, no client headers and no model traffic.
+func (p *Proxy) CheckNetworks(ctx context.Context) string {
+	describe := func(google bool) string {
+		_, issue := p.checkEndpoint(ctx, google)
+		switch issue {
+		case "reachable":
+			return "可达"
+		case "unexpected":
+			return "响应异常"
+		default:
+			return "未连通"
+		}
+	}
+	openai := make(chan string, 1)
+	go func() { openai <- describe(false) }()
+	google := describe(true)
+	return "OpenAI " + <-openai + "  ·  Google " + google + "。未发送密钥，未验证权限或额度。"
+}
+
+func (p *Proxy) checkEndpoint(ctx context.Context, google bool) (int, string) {
+	url := upstream.BaseURL + "/v1/models"
+	if google {
+		url = upstream.GoogleBaseURL + "/v1beta/openai/models"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return 0, upstream.Issue(err)
 	}
@@ -64,7 +92,7 @@ func (p *Proxy) CheckNetwork(ctx context.Context) (int, string) {
 	}
 	defer res.Body.Close()
 	media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	if res.StatusCode == http.StatusUnauthorized && media == "application/json" {
+	if (res.StatusCode == http.StatusUnauthorized || (google && (res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusBadRequest))) && media == "application/json" {
 		return res.StatusCode, "reachable"
 	}
 	return res.StatusCode, "unexpected"

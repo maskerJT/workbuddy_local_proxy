@@ -12,7 +12,7 @@ func copyImageConfig(string) bool { return false }
 var ConfirmDesktop func(context.Context, string, string) bool
 
 func confirmImage(ctx context.Context, a imageArgs) bool {
-	return ConfirmDesktop != nil && ConfirmDesktop(ctx, a.Prompt, a.size())
+	return ConfirmDesktop != nil && ConfirmDesktop(ctx, a.Prompt, a.details())
 }
 
 // Link a complete file without overwriting a pre-existing destination.

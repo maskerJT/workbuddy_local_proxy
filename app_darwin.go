@@ -63,7 +63,7 @@ func macImageConsent(ctx context.Context, prompt, size string) bool {
 		preview = append(preview[:220], '…')
 	}
 	accepted := false
-	cText(fmt.Sprintf("将使用对话密钥向 OpenAI 发送完整提示词，可能产生 API 费用。\n\n%s · 1 张 PNG\n\n提示词预览\n「%s」", size, string(preview)), func(p *C.char) { accepted = C.wbApprove(p) != 0 })
+	cText(fmt.Sprintf("将使用对应的对话密钥向以下服务发送完整提示词，可能产生 API 费用。\n\n%s · 1 张 PNG\n\n提示词预览\n「%s」", size, string(preview)), func(p *C.char) { accepted = C.wbApprove(p) != 0 })
 	return accepted && ctx.Err() == nil
 }
 
@@ -140,7 +140,7 @@ func runDesktop() {
 	defer listener.Close()
 	if restarted {
 		a.afterUpdate = os.Args[3]
-		a.notice = "已更新，请重新聊一句。若生图未连接，可在 WorkBuddy 重连 MCP。"
+		a.notice = "已更新，请重连 openai-images，用需要生图的服务商各聊一句。"
 	}
 	if a.session.LoadConfirmation() != nil {
 		a.notice = "无法读取生图偏好，已恢复为每次确认。"
@@ -193,7 +193,7 @@ func (a *macDesktop) refresh(force bool) {
 			a.config = a.profile.Inspect(a.home, a.exe, 0)
 		}
 	}
-	d := dashboard(a.proxy.Snapshot(), a.config, images.Connected(0), a.session.Mode(), a.session.Confirmation())
+	d := dashboard(a.proxy.Snapshot(), a.config, images.Connected(0), a.session.Mode(), a.session.GeminiMode(), a.session.Confirmation())
 	d.ModelIndex = a.modelIndex
 	d.ModelFixed = a.proxy.ModelOverride() != ""
 	d.Notice = a.notice
@@ -228,7 +228,7 @@ func (a *macDesktop) connect() {
 	target := "~/" + p.RelativePath()
 	state := p.Inspect(a.home, a.exe, 0)
 	if state == connector.Missing {
-		if !askMac("添加 OpenAI 生图工具？", "在 "+target+" 中新增 openai-images。已有的其他连接器会保留，文件中不写入密钥。", "添加工具") {
+		if !askMac("添加 OpenAI 和 Nano Banana 生图工具？", "在 "+target+" 中新增 openai-images。已有的其他连接器会保留，文件中不写入密钥。", "添加工具") {
 			a.notice = "未更改配置。"
 			return
 		}
@@ -288,7 +288,7 @@ func (a *macDesktop) setChoice(mode images.Confirmation) {
 			question, scope = "始终免去生图确认？", "此选择保存在当前 Mac 用户下，重启后仍有效。"
 			note = "已开启始终免确认，可选择「每次确认」恢复。"
 		}
-		if !askMac(question, scope+"\n\n所有通过本应用的生图请求都可以直接发送完整提示词给 OpenAI，可能产生多笔 API 费用。请只在信任调用方时开启。", "确认开启") {
+		if !askMac(question, scope+"\n\n此选择对两个工具都有效。它们可直接向对应的 OpenAI 或 Google 服务发送完整提示词，可能产生多笔 API 费用。请只在信任调用方时开启。", "确认开启") {
 			a.notice = "已保留原来的确认方式。"
 			return
 		}
@@ -315,9 +315,15 @@ func wbAction(id C.int) {
 			ai = 0
 		}
 		C.wbLaunch(ai, 1)
-		a.notice = "在 WorkBuddy 中选择自定义 GPT 模型并启用 Responses API。"
+		a.notice = "在 WorkBuddy 中添加自定义模型。GPT 开启 Responses API，Gemini 关闭。"
 	case C.WBAddress:
-		a.copy(macEndpoint, "已复制代理地址。自定义模型请启用 Responses API。")
+		a.copy(macEndpoint, "已复制 GPT 地址。请启用 Responses API，关闭自定义协议。")
+	case C.WBGeminiAddress:
+		a.copy(macGeminiEndpoint, "已复制 Gemini 地址。请在 WorkBuddy 新增自定义模型，填写 Google 密钥，关闭 Responses API 和自定义协议。")
+	case C.WBGeminiModel:
+		a.copy(geminiExample, "已复制 Gemini 示例模型名。其他可用的 Gemini 模型也可在 WorkBuddy 里填写。")
+	case C.WBGeminiPrompt:
+		a.copy(geminiInstruction, "已复制 Nano Banana 指令。先用 Gemini 聊一句，再粘贴并补充图片描述。")
 	case C.WBModel:
 		model := macModels[a.modelIndex]
 		a.copy(model, "已复制 "+model+"，API Key 只需在 WorkBuddy 中填写。")
@@ -339,9 +345,9 @@ func wbAction(id C.int) {
 	case C.WBConnect:
 		a.connect()
 	case C.WBShare:
-		if a.session.Mode() == images.Independent || a.session.Mode() == images.Changed {
+		if a.session.Mode() == images.Independent || a.session.Mode() == images.Changed || a.session.GeminiMode() == images.Changed {
 			a.session.Share(true)
-			a.notice = "已开启本次复用。请用自定义模型成功对话一次。"
+			a.notice = "已重新开启复用。请用需要生图的服务商各聊一句。"
 		} else {
 			a.session.Share(false)
 			a.notice = "对话不受影响，生图密钥已从代理内存清除。"
@@ -351,16 +357,11 @@ func wbAction(id C.int) {
 	case C.WBTest:
 		if !a.checking {
 			a.checking = true
-			a.notice = "正在检测 OpenAI 连接，不发送密钥…"
+			a.notice = "正在检测 OpenAI 和 Google，不发送密钥…"
 			go func() {
 				ctx, cancel := context.WithTimeout(a.ctx, 12*time.Second)
 				defer cancel()
-				_, issue := a.proxy.CheckNetwork(ctx)
-				msg := "无法到达 OpenAI，请检查网络或 TUN。"
-				if issue == "reachable" {
-					msg = "已连接到 OpenAI。未发送密钥，未验证账户额度。"
-				}
-				a.checks <- msg
+				a.checks <- a.proxy.CheckNetworks(ctx)
 			}()
 		}
 	case C.WBUpdate:

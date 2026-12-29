@@ -16,13 +16,20 @@ Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更�
 
 `WorkBuddy Proxy.exe` 无参数启动时打开桌面窗口，监听 `127.0.0.1:8765` 和本机命名管道。WorkBuddy 另行以 `-image-mcp` 启动 stdio 子进程。子进程仅向标准输出写 JSON-RPC 消息，收到 `initialize` 和有效的 `notifications/initialized` 后持有 Windows 命名事件，直到会话退出。事件按安装目录及代理端口隔离，只表示握手状态，不参与授权。Windows 桌面版会区分已结束的短会话与仍在运行的会话。「检测 MCP」以当前 EXE 执行离线握手和 `tools/list`，不运行配置文件中的命令，不触发真实会话信号。
 
-- 桌面版每次启动默认开启本次复用。仅普通 `POST /v1/responses` 在同一次启用期间收到上游 HTTP 200 的 JSON 或 SSE 响应头后，才暂存符合条件的密钥。跳过连接测试、错误响应及带有 `OpenAI-Organization` 或 `OpenAI-Project` 的请求。关闭复用、退出或遇到不同的有效密钥会清空会话密钥，换密钥时暂停复用。命令行聊天入口不启用此功能。
-- 默认连接器经命名管道传递提示词和画幅，由桌面主进程确认并提交生图请求。管道不传密钥，聊天 HTTP 端口不提供生图路由。桌面连接器需要主程序运行。旧命令行连接器在桌面应用未运行时可独立工作，显式指定 `--proxy-port` 时始终使用独立凭据。
-- 用户选择独立模式时，可通过 `wbproxy images` 将生图凭据保存到 Windows 凭据管理器。桌面入口按用户选择处理生图确认，独立 CLI 默认仍逐次确认。仅「始终免确认」将 DWORD 值 `1` 写入 `HKCU\Software\WorkBuddyLocalProxy\SkipImageConfirmation`，其他两种模式均清除此值。读取失败时恢复逐次确认。详见[生图说明](images.md)。
+- 桌面版每次启动默认开启本次复用。OpenAI 普通 `POST /v1/responses` 在同一次启用期间收到上游 HTTP 200 的 JSON 或 SSE 响应头后，才暂存符合条件的密钥。跳过连接测试、错误响应及带有 `OpenAI-Organization` 或 `OpenAI-Project` 的请求。关闭复用、退出或遇到不同的有效密钥会清空会话密钥，换密钥时暂停复用。命令行聊天入口不启用此功能。
+- 默认连接器经本机通道传递提示词、画幅和服务商标记，由桌面主进程确认并提交生图请求。管道不传密钥，聊天 HTTP 端口不提供生图路由。桌面连接器需要主程序运行。旧命令行连接器在桌面应用未运行时可独立工作，显式指定 `--proxy-port` 时始终使用独立凭据。
+- 用户选择独立模式时，可通过 `wbproxy images` 将生图凭据保存到 Windows 凭据管理器。桌面入口按用户选择处理生图确认，独立 CLI 默认仍逐次确认。仅「始终免确认」将 DWORD 值 `1` 写入 `HKCU\Software\WorkBuddyLocalProxy\SkipOpenAIAndGeminiConfirmation`，其他两种模式均清除此值。读取失败时恢复逐次确认。详见[生图说明](images.md)。
+
+### Google 路由与密钥
+
+- Gemini 仅转发模型列表和对话，使用 [Google Chat Completions 兼容接口](https://aistudio.google.com/docs/openai)。拒绝非 Gemini 模型、误填的服务商密钥和重定向，错误消息不回显 Google 响应体。首次返回有效对话选项后才复用 Google 密钥。两家的内存状态互相独立，切换账号时只暂停对应服务。
+- 为兼容丢弃 [工具调用签名](https://aistudio.google.com/docs/thought-signatures) 的客户端，最多在内存缓存 128 条 Google 返回的签名，按密钥摘要、模型、调用 ID 和函数名匹配，15 分钟后不再使用。不会伪造签名。
+- `gemini_generate_image` 通过桌面进程调用固定的 Google `gemini-nano-banana-3:generateContent`。单次请求一张 1K 图片，Google 密钥通过请求头传递。保留 OpenAI 原有双字段本机协议，Google 使用额外标记，旧主程序拒绝此格式。首次升级时旧版单服务商免确认不自动扩展到 Google。
+- 桌面网络检测会分别查询两家的认证入口，不发送密钥，不改变对话计数。
 
 ## 模型选择
 
-桌面版默认跟随 WorkBuddy。Windows v0.6.1 在下拉框选择模型并确认后固定，选回「跟随 WorkBuddy」立即解除。两个复制按钮只复制模型 ID。Mac v0.6.0 仍需勾选「固定使用」并确认。该设置仅保存在本进程，HTTP 接口不提供写入操作。普通请求按开始处理时的选择转发。旧式测试连接仍验证所填写的模型，Sol 和 Astra 使用低推理强度。
+桌面版默认跟随 WorkBuddy。Windows 在下拉框选择模型并确认后固定，选回「跟随 WorkBuddy」立即解除。模型名复制按钮不影响转发。Mac 仍需勾选「固定使用」并确认。该设置仅保存在本进程，HTTP 接口不提供写入操作。普通请求按开始处理时的选择转发。旧式测试连接仍验证所填写的模型，Sol 和 Astra 使用低推理强度。
 
 固定模式在 96 MiB 的单请求限制内读取 Responses 和 compact 请求体，只替换顶层 `model` 值为 `gpt-6.2-sol` 或 `gpt-6.3-astra` 的请求。其他模型、工具定义、历史对话和嵌套字段保留。遇到重复模型字段或无效 JSON 时在本机拒绝。测试位于 `internal/chat/model_test.go`。
 
@@ -35,7 +42,7 @@ Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更�
 
 ## 本地验证
 
-在仓库根目录验证控制台版。测试使用模拟数据和本地服务，离线自检不读取凭据或调用 OpenAI。
+在仓库根目录验证控制台版。测试使用模拟数据和本地服务，离线自检不读取凭据或调用付费模型。
 
 ```sh
 go vet ./...
@@ -72,8 +79,8 @@ Mac 版只读取本仓库的 GitHub Releases 列表，忽略草稿、预发布�
 ## 聊天代理的原理和边界
 
 ```text
-WorkBuddy → 127.0.0.1:8765 → https://api.openai.com
-          ← 修正用量明细 ← JSON / SSE
+WorkBuddy → 127.0.0.1:8765/v1        → https://api.openai.com/v1
+          → 127.0.0.1:8765/gemini/v1 → https://generativelanguage.googleapis.com/v1beta/openai
 ```
 
 [OpenAI 的 Responses 结构](https://developers.openai.com/api/reference/resources/responses/methods/create) 允许缓存写入明细为对象。例如下面的模拟数据，部分客户端只接受数字，导致回答完成后解析失败。
@@ -92,7 +99,7 @@ WorkBuddy → 127.0.0.1:8765 → https://api.openai.com
 
 代理在普通 JSON 的 `usage` 及流式事件的 `response.usage` 下，仅删除 `input_tokens_details.cache_write_tokens_details` 的非数字值。保留同级数字、总用量、回答、推理和工具参数。没有命中的事件原样转发。改写的 JSON 键顺序和空白可能变化。缓存时长细分将不再显示，OpenAI 端实际计费不受影响。
 
-- 上游仅允许 `POST /v1/responses`、`POST /v1/responses/compact` 和 `GET /v1/models`，固定发往 OpenAI 官方 HTTPS 地址。除固定连接测试外，不转换普通 Chat Completions 对话。不支持任意目标、重定向或 WebSocket。
+- OpenAI 路由仅允许 `POST /v1/responses`、`POST /v1/responses/compact` 和 `GET /v1/models`，固定发往 OpenAI 官方 HTTPS 地址。除固定连接测试外，不转换普通 Chat Completions 对话。不支持任意目标、重定向或 WebSocket。
 - 请求体上限 96 MiB，单个 JSON 响应或单个 SSE 事件上限 64 MiB。最多 8 个并发请求，等待上游响应头最长 5 分钟，单次上游请求最长 30 分钟。超限或中断可能导致任务失败。
 - 本机 HTTP 段使用回环地址。聊天代理在内存中接收并转发密钥和对话，不落盘、不写访问日志、不主动收集遥测。WorkBuddy 自己的密钥存储及日志策略仍然适用。请只在可信电脑上运行，并确认端口属于本程序。勿将端口共享至局域网或公网。
 - 开发依据为 WorkBuddy AI 5.12.4 的 macOS 错误样本及模拟数据。自动化测试不使用真实密钥。Windows 客户端版本、模型权限和实际任务仍需在目标机验证。[GPT-6.2 Sol 模型说明](https://developers.openai.com/api/docs/models/gpt-6.2-sol)

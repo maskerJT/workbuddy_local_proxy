@@ -19,6 +19,12 @@ func TestConfirmationRegistry(t *testing.T) {
 	}
 	defer registry.DeleteKey(registry.CURRENT_USER, string(path))
 	defer key.Close()
+	if err := key.SetDWordValue("SkipImageConfirmation", 1); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, err := path.read(); err != nil || allowed {
+		t.Fatal("previous consent must not cover a new billing provider")
+	}
 	for _, write := range []func() error{
 		func() error { return key.SetStringValue(skipValue, "1") },
 		func() error { return key.SetQWordValue(skipValue, 1) },

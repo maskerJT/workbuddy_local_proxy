@@ -23,9 +23,10 @@ import (
 )
 
 const (
-	appTitle    = "WorkBuddy Proxy"
-	windowClass = "WorkBuddyLocalProxy.Desktop"
-	endpoint    = "http://127.0.0.1:8765/v1"
+	appTitle       = "WorkBuddy Proxy"
+	windowClass    = "WorkBuddyLocalProxy.Desktop"
+	endpoint       = "http://127.0.0.1:8765/v1"
+	geminiEndpoint = "http://127.0.0.1:8765/gemini/v1"
 )
 
 const (
@@ -43,6 +44,10 @@ const (
 	alwaysID
 	modelPickerID
 	copyAstraID
+	geminiAddressID
+	copyFlashID
+	openaiPromptID
+	geminiPromptID
 )
 
 const (
@@ -63,10 +68,11 @@ type desktop struct {
 	proxy                        *chat.Proxy
 	session                      images.Session
 	status                       chat.Status
-	mode                         images.Mode
+	mode, geminiMode             images.Mode
 	modelIndex                   int
 	profile                      connector.Profile
 	config                       connector.State
+	cliConnector                 bool
 	handshakes                   images.Handshakes
 	seen                         bool
 	probe                        chan error
@@ -140,8 +146,8 @@ func runDesktop() {
 	defer server.Close()
 	go func() { defer close(a.stopped); _ = server.Serve(ln) }()
 	a.profile = connector.Detect(a.home)
-	a.config = a.inspect(a.profile)
-	a.mode = a.session.Mode()
+	a.config, a.cliConnector = a.inspect(a.profile)
+	a.mode, a.geminiMode = a.session.Mode(), a.session.GeminiMode()
 	a.status = a.proxy.Snapshot()
 	a.handshakes = images.WatchHandshakes(0)
 	defer a.handshakes.Close()
@@ -150,7 +156,7 @@ func runDesktop() {
 	a.notice = "本机直连 · 支持系统 TUN。最小化可继续运行，关闭窗口退出。"
 	if restarted {
 		a.previousDigest = os.Args[3]
-		a.notice = "已更新至 " + buildinfo.Version + "。请重新聊一句以复用密钥。"
+		a.notice = "已更新至 " + buildinfo.Version + "。用对应模型聊一句即可复用密钥。"
 	}
 	if prefsErr != nil {
 		a.notice = "读取生图设置失败，已恢复每次确认。"
@@ -160,26 +166,30 @@ func runDesktop() {
 	}
 }
 
-func (a *desktop) inspect(profile connector.Profile) connector.State {
+// A registered CLI may still be the previous version after a GUI update.
+// Do not execute it for diagnostics or assume it has both image tools.
+func (a *desktop) inspect(profile connector.Profile) (state connector.State, cli bool) {
 	if profile == connector.Both {
-		if a.inspect(connector.AI) == connector.Ready && a.inspect(connector.Standard) == connector.Ready {
-			return connector.Ready
+		ai, aiCLI := a.inspect(connector.AI)
+		standard, standardCLI := a.inspect(connector.Standard)
+		if ai == connector.Ready && standard == connector.Ready {
+			return connector.Ready, aiCLI || standardCLI
 		}
-		return connector.Missing
+		return connector.Missing, false
 	}
 	if profile == connector.Unknown {
-		return connector.Missing
+		return connector.Missing, false
 	}
-	state := profile.Inspect(a.home, a.exe, 0)
+	state = profile.Inspect(a.home, a.exe, 0)
 	if state == connector.Conflict && filepath.Base(a.exe) == appTitle+".exe" {
 		// Earlier versions registered the console build from this directory.
 		for _, name := range []string{"workbuddy-local-proxy.exe", "wbproxy.exe"} {
 			if profile.Inspect(a.home, filepath.Join(filepath.Dir(a.exe), name), 0) == connector.Ready {
-				return connector.Ready
+				return connector.Ready, true
 			}
 		}
 	}
-	return state
+	return state, false
 }
 
 func (a *desktop) connect(manual bool) {
@@ -201,11 +211,11 @@ func (a *desktop) connect(manual bool) {
 	}
 	a.probeNote = ""
 	a.profile = profile
-	a.config = a.inspect(profile)
+	a.config, a.cliConnector = a.inspect(profile)
 	target := profile.RelativePath()
 	switch a.config {
 	case connector.Missing:
-		if question(a.hwnd, "要给 WorkBuddy 添加本机生图工具吗？\n\n在当前用户的 "+target+" 中新增 openai-images，使用此程序。配置不含密钥，已有连接器不会被覆盖。\n\nApp 默认在内存中复用聊天密钥，可随时关闭。付费生图按主页的确认选项执行。", 0x24) != 6 {
+		if question(a.hwnd, "要给 WorkBuddy 添加本机生图工具吗？\n\n在当前用户的 "+target+" 中新增 openai-images，提供 OpenAI 和 Gemini（Nano Banana）两个工具。配置不含密钥，已有连接器不会被覆盖。\n\nApp 默认在内存中分别复用两家的聊天密钥，可随时关闭。主页的生图确认选项对两家都生效。", 0x24) != 6 {
 			a.notice = "未添加连接器。稍后可以点击「接入生图」。"
 			return
 		}
@@ -243,11 +253,11 @@ func (a *desktop) chooseModel() {
 	if index == 0 {
 		a.proxy.SetModelOverride("")
 		a.modelIndex = 0
-		a.notice = "已恢复跟随 WorkBuddy 的模型选择。"
+		a.notice = "GPT 已恢复跟随 WorkBuddy 的模型选择。"
 		return
 	}
 	model := desktopModels[index]
-	msg := "本次运行固定使用 " + model + " 吗？\n\n发往 " + chat.SolModel + " 和 " + chat.AstraModel + " 的后续对话请求都将使用所选模型，API 费用可能变化。其他模型和生图不受影响。\n\n选择「跟随 WorkBuddy」或重启代理即可恢复。"
+	msg := "本次运行固定使用 " + model + " 吗？\n\n发往 " + chat.SolModel + " 和 " + chat.AstraModel + " 的后续对话请求都将使用所选模型，API 费用可能变化。Gemini、其他模型和生图不受影响。\n\n选择「跟随 WorkBuddy」或重启代理即可恢复。"
 	if question(a.hwnd, msg, 0x134) != 6 || !a.proxy.SetModelOverride(model) {
 		user("SendMessageW", a.modelPicker, 0x14e, uintptr(a.modelIndex), 0) // CB_SETCURSEL
 		a.notice = "已保留原来的模型设置。"
@@ -266,7 +276,15 @@ func (a *desktop) clicked(id int) {
 	case launchID:
 		a.launch(true)
 	case addressID:
-		a.copy(endpoint, "已复制聊天地址。请在 WorkBuddy 的自定义模型中开启 Responses API。")
+		a.copy(endpoint, "已复制 GPT 地址。开启 Responses API，关闭自定义协议。")
+	case geminiAddressID:
+		a.copy(geminiEndpoint, "已复制 Gemini 地址。填 Google 密钥和 gemini- 开头的模型名。")
+	case copyFlashID:
+		a.copy(geminiExample, "已复制 "+geminiExample+"。请在 WorkBuddy 中填写 Google API Key。")
+	case openaiPromptID:
+		a.copy(imageInstruction, "已复制 OpenAI 生图指令。请粘贴到 WorkBuddy 并补充图片描述。")
+	case geminiPromptID:
+		a.copy(geminiInstruction, "指令已复制。先用 Gemini 聊一句，再粘贴并补充图片描述。")
 	case copySolID, copyAstraID:
 		model := chat.SolModel
 		if id == copyAstraID {
@@ -283,13 +301,23 @@ func (a *desktop) clicked(id int) {
 		}
 		a.copy(config, "已复制 JSON。请在「添加 MCP 服务器」中合并，保留原有配置。")
 	case shareID:
-		switch a.session.Mode() {
-		case images.Independent, images.Changed:
+		mode, google := a.session.Mode(), a.session.GeminiMode()
+		switch {
+		case mode == images.Changed || google == images.Changed:
+			switch question(a.hwnd, "检测到聊天密钥变更。请核对账号，再决定是否重置两家的密钥复用。\n\n是　清空本次复用的所有密钥，再分别通过对话复用\n否　清空并关闭复用\n取消　保持现状", 0x223) {
+			case 6:
+				a.session.Share(true)
+				a.notice = "已重置复用。请用所需的自定义模型重新对话一次。"
+			case 7:
+				a.session.Share(false)
+				a.notice = "已清除两家的会话密钥，关闭复用。"
+			}
+		case mode == images.Independent:
 			a.session.Share(true)
-			a.notice = "已开启本次复用。请用自定义 GPT 模型正常对话一次。"
+			a.notice = "已开启复用。请用所需的 GPT 或 Gemini 模型正常对话一次。"
 		default:
 			a.session.Share(false)
-			a.notice = "已清除本次复用的密钥。独立模式仅使用原先保存的生图凭据。"
+			a.notice = "已清除两家的会话密钥，关闭复用。"
 		}
 	case connectID:
 		a.connect(true)
@@ -302,16 +330,11 @@ func (a *desktop) clicked(id int) {
 			return
 		}
 		a.checking = true
-		a.notice = "正在检测 OpenAI 网络连接，不发送密钥…"
+		a.notice = "正在检测 OpenAI 和 Google 网络连接，不发送密钥…"
 		go func() {
 			ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
 			defer cancel()
-			_, issue := a.proxy.CheckNetwork(ctx)
-			msg := "未能验证 OpenAI 网络连接，请检查网络或 TUN。"
-			if issue == "reachable" {
-				msg = "已到达 OpenAI 认证入口。未发送密钥，未验证账户额度。"
-			}
-			a.checks <- msg
+			a.checks <- a.proxy.CheckNetworks(ctx)
 		}()
 	}
 	a.refresh(true)
@@ -338,7 +361,7 @@ func (a *desktop) refresh(force bool) {
 	select {
 	case err := <-a.probe:
 		a.probe = nil
-		a.config = a.inspect(a.profile)
+		a.config, a.cliConnector = a.inspect(a.profile)
 		switch {
 		case a.config != connector.Ready:
 			a.notice = "配置已变动，请核对 openai-images 的程序路径。"
@@ -347,7 +370,11 @@ func (a *desktop) refresh(force bool) {
 			a.notice = err.Error()
 		default:
 			a.probeNote = probePassed
-			a.notice = "已发现 openai_generate_image。未验证授权或额度。"
+			if a.cliConnector {
+				a.notice = "桌面版自检通过。未验证连接器指向的命令行版本。"
+			} else {
+				a.notice = "已发现 OpenAI 和 Nano Banana 生图工具，未验证授权或额度。"
+			}
 		}
 		force = true
 	default:
@@ -361,20 +388,17 @@ func (a *desktop) refresh(force bool) {
 		}
 	default:
 	}
-	status, mode, connected := a.proxy.Snapshot(), a.session.Mode(), images.Connected(0)
+	status, connected := a.proxy.Snapshot(), images.Connected(0)
+	mode, google := a.session.Mode(), a.session.GeminiMode()
 	if !a.seen && (connected || a.handshakes.Seen()) {
 		a.seen = true
 		force = true
 	}
-	if !force && a.status == status && a.mode == mode && a.connected == connected {
+	if !force && a.status == status && a.mode == mode && a.geminiMode == google && a.connected == connected {
 		return
 	}
-	a.status, a.mode, a.connected = status, mode, connected
-	action := "关闭复用"
-	if mode == images.Independent || mode == images.Changed {
-		action = "开启复用"
-	}
-	a.label(shareID, action)
+	a.status, a.mode, a.geminiMode, a.connected = status, mode, google, connected
+	a.label(shareID, shareAction(mode, google))
 	a.syncConfirmation()
 	switch {
 	case a.probe != nil:
@@ -399,6 +423,12 @@ func (a *desktop) chatInfo() (string, string) {
 	last := "等待对话"
 	if s.LastStatus != 0 {
 		last = fmt.Sprintf("HTTP %d", s.LastStatus)
+		switch s.LastKind {
+		case "gemini", "gemini_probe", "gemini_models":
+			last = "Gemini " + last
+		case "responses", "probe", "models":
+			last = "OpenAI " + last
+		}
 	}
 	label := "代理运行中"
 	if s.LastIssue != "" {
@@ -417,6 +447,30 @@ func (a *desktop) chatInfo() (string, string) {
 	return label, fmt.Sprintf("已转发 %d 次    ·    已修正 %d 次    ·    %s", s.Requests, s.Patched, last)
 }
 
+func shareAction(openai, gemini images.Mode) string {
+	switch {
+	case openai == images.Changed || gemini == images.Changed:
+		return "重置复用"
+	case openai == images.Independent:
+		return "开启复用"
+	default:
+		return "关闭复用"
+	}
+}
+
+func reuseText(mode images.Mode) string {
+	switch mode {
+	case images.Shared:
+		return "正在复用"
+	case images.Changed:
+		return "密钥已变更"
+	case images.Waiting:
+		return "待复用"
+	default:
+		return "复用关闭"
+	}
+}
+
 func (a *desktop) imageInfo() (string, string) {
 	state := "已配置"
 	switch {
@@ -429,16 +483,17 @@ func (a *desktop) imageInfo() (string, string) {
 	case a.seen:
 		state = "已握手"
 	}
-	msg := "密钥待复用 · 请先用自定义 GPT 聊一句，测试连接不会启用复用。"
-	switch a.mode {
-	case images.Shared:
-		msg = "正在复用本次聊天密钥。生图将使用 OpenAI API 额度。"
-	case images.Independent:
-		msg = "复用已关闭。生图将使用单独保存的凭据和对应的 API 额度。"
-	case images.Changed:
-		msg = "检测到不同的聊天密钥，已暂停复用。请核对账号后重新开启。"
+	if a.mode == images.Independent && a.geminiMode == images.Independent {
+		return state, "已关闭复用。OpenAI 需独立生图凭据，Gemini 生图暂停。"
 	}
-	return state, msg
+	hint := "按所选工具消耗对应 API 额度"
+	switch {
+	case a.mode == images.Changed || a.geminiMode == images.Changed:
+		hint = "核对账号后可重置复用"
+	case a.mode == images.Waiting || a.geminiMode == images.Waiting:
+		hint = "用对应模型聊一句即可复用"
+	}
+	return state, "OpenAI " + reuseText(a.mode) + "    ·    Gemini " + reuseText(a.geminiMode) + "    ·    " + hint
 }
 
 func (a *desktop) imageHint() string {
@@ -447,13 +502,23 @@ func (a *desktop) imageHint() string {
 		return "请核对 openai-images 的程序路径、启动参数和启用状态。"
 	case a.config == connector.Unavailable:
 		return "无法读取 MCP 配置，请检查文件格式和访问权限。"
+	case a.probeNote == probeFailed:
+		return "本机自检失败，请重新检测并核对 openai-images 的程序路径。"
+	case a.cliConnector:
+		return "连接器使用命令行版。若缺少 Gemini，请同步更新或复制配置改用桌面版。"
 	case a.connected:
-		return "当前会话已连接。请在对话中指定 openai_generate_image。"
+		return "openai_generate_image   /   gemini_generate_image（Nano Banana）"
 	case a.config == connector.Missing:
 		return "请点「接入生图」，在 WorkBuddy 中信任并启用 openai-images。"
 	case a.seen:
-		return "本次已完成握手，当前空闲。用 openai_generate_image 按需连接。"
+		return "按需连接 openai_generate_image 或 gemini_generate_image。"
+	case a.probeNote == probePassed:
+		return "本机自检通过。请在 WorkBuddy 重连 openai-images，启用两个工具。"
 	default:
-		return "在 WorkBuddy 确认 openai-images 已启用 1/1，空闲时无需常连。"
+		path := a.profile.RelativePath()
+		if path != "" {
+			path += "  ·  "
+		}
+		return path + "在 WorkBuddy 启用 openai-images，升级后请重连。"
 	}
 }

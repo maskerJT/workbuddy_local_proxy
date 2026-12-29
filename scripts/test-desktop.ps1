@@ -139,7 +139,7 @@ function Assert-ConfirmationMode($hwnd, [int]$expected) {
     if ((Get-Date) -gt $limit) { throw "Expected only radio $expected, got [$checked]" }
   } until ($checked.Count -eq 1 -and $checked[0] -eq $expected -and
            [DesktopTest]::FindWindow('#32770','WorkBuddy Proxy') -eq [IntPtr]::Zero)
-  $saved = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\WorkBuddyLocalProxy','SkipImageConfirmation',$null)
+  $saved = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\WorkBuddyLocalProxy','SkipOpenAIAndGeminiConfirmation',$null)
   if (($expected -eq 112 -and $saved -ne 1) -or ($expected -ne 112 -and $null -ne $saved)) {
     throw 'Unexpected saved image consent preference'
   }
@@ -174,6 +174,8 @@ function Test-ClientRestore($hwnd) {
     if (!$fixture.HasExited) { $fixture.Kill(); [void]$fixture.WaitForExit(3000) }
   }
 }
+# A pre-0.7 OpenAI-only opt-in must never authorize the new Gemini tool.
+[Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\Software\WorkBuddyLocalProxy','SkipImageConfirmation',1,[Microsoft.Win32.RegistryValueKind]::DWord)
 $gui = Start-TestApp $false
 try {
   $hwnd = Wait-TestWindow
@@ -205,12 +207,20 @@ try {
     if ((Read-Reply $proc).result.protocolVersion -ne '2025-06-18') { throw 'GUI stdio startup failed' }
     $proc.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
     $proc.StandardInput.WriteLine('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
-    if ((Read-Reply $proc).result.tools[0].name -ne 'openai_generate_image') { throw 'Tool discovery failed' }
+    $tools = (Read-Reply $proc).result.tools
+    if ($tools.Count -ne 2 -or $tools[0].name -ne 'openai_generate_image' -or $tools[1].name -ne 'gemini_generate_image') {
+      throw 'Dual-provider tool discovery failed'
+    }
     # No chat has been made, so this must stop in the desktop process before consent or billing.
     $proc.StandardInput.WriteLine('{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"openai_generate_image","arguments":{"prompt":"offline test"}}}')
     $result = Read-Reply $proc
-    if (!$result.result.isError -or $result.result.content[0].text -notmatch '普通对话') {
-      throw "Unexpected pre-chat error. $($result.result.content[0].text)"
+    if (!$result.result.isError -or $result.result.content[0].text -notmatch 'OpenAI.*普通对话') {
+      throw 'Unexpected OpenAI pre-chat error'
+    }
+    $proc.StandardInput.WriteLine('{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"gemini_generate_image","arguments":{"prompt":"offline test"}}}')
+    $result = Read-Reply $proc
+    if (!$result.result.isError -or $result.result.content[0].text -notmatch 'Gemini.*普通对话') {
+      throw 'Unexpected Gemini pre-chat error'
     }
     Start-Sleep -Milliseconds 1600
     # Independent copy buttons must leave the first item (follow) selected.
@@ -222,6 +232,18 @@ try {
     Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,114)) 245
     Start-Sleep -Milliseconds 500
     if ((Get-Clipboard -Raw) -cne 'gpt-6.3-astra') { throw 'Copy Astra model failed' }
+    Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,115)) 245
+    Start-Sleep -Milliseconds 500
+    if ((Get-Clipboard -Raw) -cne 'http://127.0.0.1:8765/gemini/v1') { throw 'Copy Gemini endpoint failed' }
+    Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,116)) 245
+    Start-Sleep -Milliseconds 500
+    if ((Get-Clipboard -Raw) -cne 'gemini-3.8-flash') { throw 'Copy Gemini model failed' }
+    Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,117)) 245
+    Start-Sleep -Milliseconds 500
+    if ((Get-Clipboard -Raw) -notmatch 'openai_generate_image') { throw 'Copy OpenAI prompt failed' }
+    Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,118)) 245
+    Start-Sleep -Milliseconds 500
+    if ((Get-Clipboard -Raw) -notmatch 'gemini_generate_image') { throw 'Copy Gemini prompt failed' }
     Assert-TestModel $hwnd 0
     # Exercise the native clipboard and ensure the toggle revokes reuse.
     $copy = [DesktopTest]::GetDlgItem($hwnd,102)

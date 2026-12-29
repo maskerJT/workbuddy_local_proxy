@@ -13,9 +13,9 @@ import (
 type confirmationKey string
 
 const (
-	userConfirmation  confirmationKey = "skip-image-confirmation"
+	userConfirmation  confirmationKey = "skip-openai-and-gemini-confirmation"
 	confirmationDir                   = ".wbproxy-mac"
-	confirmationValue                 = "skip-image-confirmation=1\n"
+	confirmationValue                 = "skip-openai-and-gemini-confirmation=1\n"
 )
 
 // Pin the private directory for all subsequent operations, including revocation.

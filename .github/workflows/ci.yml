@@ -107,7 +107,7 @@ jobs:
           $hello = $responses[0] | ConvertFrom-Json
           $list = $responses[1] | ConvertFrom-Json
           $invalid = $responses[2] | ConvertFrom-Json
-          if ($hello.result.protocolVersion -ne '2025-06-18' -or $list.result.tools.Count -ne 1 -or $list.result.tools[0].name -ne 'openai_generate_image' -or $invalid.error.code -ne -32602) {
+          if ($hello.result.protocolVersion -ne '2025-06-18' -or $list.result.tools.Count -ne 2 -or $list.result.tools[1].name -ne 'gemini_generate_image' -or $list.result.tools[0].name -ne 'openai_generate_image' -or $invalid.error.code -ne -32602) {
             throw 'MCP discovery or validation failed'
           }
 
