@@ -26,8 +26,8 @@ func validatePort(port int) error {
 // It cannot generate images or publish a live client connection.
 const ProbeEnv = "WORKBUDDY_LOCAL_PROXY_MCP_PROBE"
 
-// Serve runs the stdio tool server. It never starts the HTTP listener,
-// prompts for a key or reads the chat client's model configuration.
+// Serve never starts the HTTP listener. Discovery needs no credentials.
+// A standalone call needs a saved desktop grant and a fresh local approval.
 func Serve(port int, desktop bool) error {
 	if err := validatePort(port); err != nil {
 		return err
@@ -46,9 +46,9 @@ func Serve(port int, desktop bool) error {
 			if !errors.Is(err, bridge.ErrOffline) {
 				return path, err
 			}
-			if desktop {
-				return "", errors.New("请先打开 WorkBuddy Proxy 桌面应用。")
-			}
+			// Only a verified offline result permits standalone generation.
+			// A rejected or interrupted bridge request is never resubmitted.
+			return g.standalone(ctx, a, desktop)
 		}
 		if a.gemini {
 			// Never consult Windows' independent OpenAI credential for Google.
@@ -57,6 +57,19 @@ func Serve(port int, desktop bool) error {
 		return g.generate(ctx, a)
 	}
 	return serveImageMCP(context.Background(), os.Stdin, os.Stdout, generate, func() func() { return signalConnected(port) })
+}
+
+// Standalone calls never inherit a desktop session's skip-confirmation setting.
+func (g imageGenerator) standalone(ctx context.Context, a imageArgs, desktop bool) (string, error) {
+	b, err := g.savedSources()
+	if err != nil {
+		return "", err
+	}
+	g.binding = b.forProvider(a.gemini)
+	if g.binding == (modelBinding{}) && (desktop || a.gemini) {
+		return "", errors.New("请先打开 WorkBuddy Proxy，或在「密钥来源」选择对应模型并保存授权。")
+	}
+	return g.generate(ctx, a)
 }
 
 // Config returns a key-free stdio configuration for the running executable.

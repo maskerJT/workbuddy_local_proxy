@@ -9,13 +9,21 @@
 
 [**下载 Windows x64 单文件 App（Intel / AMD）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/WorkBuddy-Proxy-x64.exe)　·　[**Windows ARM64 单文件 App**](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest/download/WorkBuddy-Proxy-arm64.exe)
 
-[**下载 Mac 版（Apple 芯片）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.2/WorkBuddy-Proxy-macOS-arm64.zip)　·　[**下载 Mac 版（Intel）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.2/WorkBuddy-Proxy-macOS-x64.zip)　·　[Mac 校验值](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.2/SHA256SUMS.txt)
+[**下载 Mac 版（Apple 芯片）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.3/WorkBuddy-Proxy-macOS-arm64.zip)　·　[**下载 Mac 版（Intel）**](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.3/WorkBuddy-Proxy-macOS-x64.zip)　·　[Mac 校验值](https://github.com/maskerJT/workbuddy_local_proxy/releases/download/macos-v0.7.3/SHA256SUMS.txt)
 
-**v0.7.2 两端同步发布，更新通道独立。** Windows 使用 GitHub Latest（`v0.7.2`），Mac 使用 `macos-v0.7.2`。Windows v0.5.0 及以上、Mac v0.5.1 及以上可直接点「检查并更新」（旧 Windows 版为「检查更新」），无需卸载。
+**v0.7.3 两端同步发布，更新通道独立。** Windows 使用 GitHub Latest（`v0.7.3`），Mac 使用 `macos-v0.7.3`。Windows v0.5.0 及以上、Mac v0.5.1 及以上可直接点「检查并更新」（旧 Windows 版为「检查更新」），无需卸载。
 
-本次修复了 Gemini 对话正常时「检测网络」仍显示「Google 响应异常」的问题。已有用户升级后无需更改地址或重新填写密钥。[检测说明](docs/chat.md#gemini-对话)
+## 用 WorkBuddy 已保存的密钥直接生图
 
-## v0.7.2 快速设置
+**v0.7.3 新增可选授权。** 如果你只想沿用原来的对话复用，升级后无需操作。默认不会读取 WorkBuddy 的模型文件。
+
+1. 在 WorkBuddy 启用或重连 `openai-images`。首次接入可在桌面应用点「接入生图」。Windows 上若连接器指向旧版命令行程序，请一并更新 CLI 或改指向新版桌面程序。
+2. 在桌面应用「生图 MCP」区点「密钥来源」，核对路径并同意只读访问 `models.json`。为需要的服务商选择一个已配置的模型，点「保存授权」。例如 Google 选 `gemini-4-neon`，OpenAI 可保持「通过代理对话复用」。
+3. 在支持工具调用的 WorkBuddy 对话中指定生图工具。已授权的服务商无需先聊天。桌面应用彻底退出后，新版连接器仍可按授权生图，每次都会弹窗确认。聊天地址若使用 `127.0.0.1`，对话仍需代理运行。
+
+[如何撤销或切换授权](docs/images.md#密钥来源) · [Gemini 直连设置](docs/chat.md#gemini-对话)
+
+## v0.7.3 快速设置
 
 在 WorkBuddy「设置 → 模型 → 添加模型 → 自定义」中，按需添加一个或两个服务商。**原有 GPT 配置保留，Gemini 新建一条**。先双击代理，密钥只填在 WorkBuddy 的对应模型中。
 
@@ -31,13 +39,13 @@
 
 **使用 Nano Banana 3**　首次使用时点「接入生图」，核对路径并确认添加。已有配置可点「检查配置」。在 WorkBuddy 启用或重连 `openai-images`，展开即可看到两个工具。若仍只看到一个，请重启 WorkBuddy，核对连接器指向新版桌面应用。旧命令行用户可重新运行安装脚本或点「复制配置」更新路径。只需启用希望使用的工具。
 
-1. 在 WorkBuddy 新建对话，选 Gemini，发一句「只回复 OK」。等代理显示 Google 正在复用。连接测试不能替代普通对话。
-2. 点击代理中的「复制 Nano Banana 指令」，或把下面的文字发给支持工具调用的对话。也可切回 GPT 再调用，生图走 Google。若两家都要生图，每次重启代理后用各自的模型各聊一句。
+1. 若已为 Google 保存模型授权，直接进入下一步。默认对话复用模式下，选 Gemini 新建对话，发送「只回复 OK」，等代理显示 Google 正在复用。连接测试不能替代普通对话。
+2. 点击代理中的「复制 Nano Banana 指令」，或把下面的文字发给支持工具调用的对话。也可切回 GPT 再调用，生图走 Google。每次重启代理后，仅使用对话复用的服务商需要先聊一句。
 3. 确认服务商和提示词后生成，点「打开图片文件夹」取图。每次提交一个请求，成功保存一张 PNG。工具不会自行重试或切换服务商。
 
 > 先查找 openai-images 下的工具，只调用一次 gemini_generate_image，生成一张横版水彩雪山日出图并返回路径。失败就停止，不重试，不用内置 ImageGen 或其他生图工具。
 
-**费用和授权**　两家密钥仅在代理内存中分开复用。聊天按所选模型、图片按所调用工具分别计费。Google AI Ultra 用户请在[开发者权益页](https://me.developers.google.com/benefits)核对抵扣金是否已应用到密钥所属项目的结算账户，超额可能扣费。[Google 计费说明](https://aistudio.google.com/docs/billing) · [Nano Banana 3 模型说明](https://aistudio.google.com/docs/models/gemini-nano-banana-3)
+**费用和授权**　两家密钥分开使用，授权记录只保存标识，不另存密钥。聊天按所选模型、图片按所调用工具分别计费。Google AI Ultra 用户请在[开发者权益页](https://me.developers.google.com/benefits)核对抵扣金是否已应用到密钥所属项目的结算账户，超额可能扣费。[Google 计费说明](https://aistudio.google.com/docs/billing) · [Nano Banana 3 模型说明](https://aistudio.google.com/docs/models/gemini-nano-banana-3)
 
 从 v0.6.x 或更早版本首次升级到 0.7 系列时，若希望免确认，请重新选择一次。v0.7.0 已保存的「始终免确认」会保留，对两家都生效。Gemini 始终跟随 WorkBuddy，固定 GPT 不影响它。[常见问题与完整路径](docs/chat.md) · [MCP 排查](docs/images.md)
 
@@ -47,7 +55,7 @@
 | --- | --- |
 | [![Mac 桌面版](docs/desktop-macos.png)](docs/desktop-macos.png) | [![Windows 桌面版](docs/desktop.png)](docs/desktop.png) |
 
-点击截图可查看原图。两张截图均来自隔离测试，使用模拟连接状态，没有调用付费模型。
+点击截图可查看原图。截图来自 v0.7.1，尚未包含「密钥来源」。两张截图均来自隔离测试，使用模拟连接状态，没有调用付费模型。
 
 ## 在 GPT-6.3 Astra 和 GPT-6.2 Sol 之间切换
 
@@ -75,17 +83,17 @@
 
 支持 macOS 13 或更新版本。在「关于本机」查看芯片类型，下载对应的 ZIP 并解压，或按[构建说明](packaging/macos/README.md)自行编译。应用采用本机临时签名，未做 Apple 公证。请核对下载来源和 SHA-256。认准绿色猫脸左上角的金色钥匙。将 `WorkBuddy Proxy.app` 放入个人应用程序目录，之后在固定位置双击。首次打开时会显示代理主窗口，同时在后台打开已安装的 WorkBuddy。关闭窗口后仍可转发请求，点 Dock 图标或重新双击应用可找回主窗口，按 `⌘Q` 退出。无需登录启动项。
 
-**Mac 更新**　v0.5.1 起，点击「检查并更新」即可查询本机架构适用的 [Mac 正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/tag/macos-v0.7.2)。确认后自动下载、校验、原位安装并重启。若有正在处理的请求，本次不会替换。原 v0.5.0 试用版需要手动升级一次。重启后请先聊一句恢复内存密钥复用。
+**Mac 更新**　v0.5.1 起，点击「检查并更新」即可查询本机架构适用的 [Mac 正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/tag/macos-v0.7.3)。确认后自动下载、校验、原位安装并重启。若有正在处理的请求，本次不会替换。原 v0.5.0 试用版需要手动升级一次。使用对话复用时，重启后请先聊一句。
 
 在 WorkBuddy 自定义模型中使用 `http://127.0.0.1:8765/v1` 和 `gpt-6.3-astra` 或 `gpt-6.2-sol`，开启 Responses API 与工具调用。密钥只填写在 WorkBuddy 内。已有相同配置可以直接沿用。点击「接入生图」，以客户端显示的路径选择 `~/.workbuddy-ai/mcp.json` 或 `~/.workbuddy/mcp.json`。英文版 WorkBuddy AI 的入口为 **Experts · Skills · Connectors → Connectors → Custom connectors**。检查 `openai-images` 指向刚安装的应用后，再点击 Trust 并启用。
 
-启动后先用自定义模型成功对话一次，再复制对应的生图指令，粘贴到聊天框并补充描述。生图使用相应服务商的 API 额度，默认每次确认，图片保存到 `~/WorkBuddy Images`。关闭复用会清除内存中的密钥，Mac 版此时暂停生图。「已配置」指配置文件中的命令与本应用匹配，客户端完成握手时显示「已连接」，空闲释放连接后可以回到「已配置」。
+在「密钥来源」保存授权，或先用自定义模型经代理成功对话一次。复制对应的生图指令，粘贴到聊天框并补充描述。生图使用相应服务商的 API 额度，默认每次确认，图片保存到 `~/WorkBuddy Images`。「关闭复用」会撤销两家授权并清除会话密钥，Mac 版此时暂停生图。「已配置」指配置文件中的命令与本应用匹配，客户端完成握手时显示「已连接」，空闲释放连接后可以回到「已配置」。
 
 ## 主页上的新选项
 
-**Windows 更新**　点「检查并更新」后只查询本项目的 [GitHub 最新正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest)。看到版本和下载大小，确认后才下载。程序会核对文件大小、SHA-256 和版本并执行离线自检，通过后在原路径替换桌面应用并自动重启。MCP 配置与快捷方式不变。重启后请重新聊一句以复用密钥。不会定时检查或更新命令行工具。
+**Windows 更新**　点「检查并更新」后只查询本项目的 [GitHub 最新正式版](https://github.com/maskerJT/workbuddy_local_proxy/releases/latest)。看到版本和下载大小，确认后才下载。程序会核对文件大小、SHA-256 和版本并执行离线自检，通过后在原路径替换桌面应用并自动重启。MCP 配置与快捷方式不变。使用对话复用时，重启后请重新聊一句。不会定时检查或更新命令行工具。
 
-**生图确认**　选择要使用的方式。密钥复用和生图确认可以分别设置。
+**生图确认**　以下选项在桌面应用运行期间生效。彻底退出后，独立运行的连接器始终逐次确认。
 
 | 选项 | 何时需要确认 |
 | --- | --- |
@@ -101,11 +109,11 @@
 2. 如需生图，在「生图 MCP」中点「接入生图」，核对配置路径并确认。启动时不会自动弹窗添加。应用只会在当前用户的 [WorkBuddy MCP 配置](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/MCP-Guide) 里新增缺失的 `openai-images`。应用会识别 `.workbuddy-ai` 和 `.workbuddy`。同时存在两个目录或无法判断时，按客户端「添加 MCP 服务器」显示的文件路径选择。原有配置不会被覆盖。旧版连接器指向其他目录时，请点「复制配置」，在 WorkBuddy 更新原连接器，必要时重启客户端。
 3. 在 WorkBuddy 的自定义模型里填 `http://127.0.0.1:8765/v1`、所选模型 ID 和自己的 OpenAI API Key。打开 **OpenAI Responses API** 和工具调用，关闭自定义协议。原来已经能聊天的用户保留原设置。
 4. 在 WorkBuddy 中信任并启用 `openai-images`。Windows 中文版 5.13.1 和 5.13.2 的入口为「发现 → 插件 → 我的 → 添加 → 自定义连接器」。如果列表没有它，点「添加 MCP」核对路径和配置。已有正确条目时可以只调整缩进，点「保存」后返回列表。确认 EXE 路径可信，再点「信任」。展开后可启用 `openai_generate_image` 和 `gemini_generate_image`。
-5. 新建本地对话，选择该模型，先发一句“只回复 OK”。确认代理已开始复用聊天密钥后，就可以发下面的指令。
+5. 为 OpenAI 保存模型授权，或新建本地对话，选择该模型，先发一句“只回复 OK”。随后即可发下面的指令。
 
 > 只调用一次 openai_generate_image，生成一张横版水彩雪山日出图，返回文件路径。失败就停止，不自动重试，不使用内置 ImageGen。
 
-**密钥只填在 WorkBuddy。** App 每次启动默认开启本次复用，从经本机转发的普通对话中按服务商分别取得密钥，仅保留在主进程内存中。关闭复用或退出即清除，切换密钥时暂停。单独测试连接不会启用生图。生图需要图像模型权限，默认每次确认，会使用 API 额度。遇到 WorkBuddy 内置 ImageGen 的积分提示，请拒绝。
+**密钥只填在 WorkBuddy。** 默认对话复用只在本次运行期间暂存密钥，退出即清除。通过「密钥来源」保存的授权则跨重启生效，密钥变更时需要重新授权。单独测试连接不会启用生图。生图需要图像模型权限，默认每次确认，会使用 API 额度。遇到 WorkBuddy 内置 ImageGen 的积分提示，请拒绝。
 
 **WorkBuddy 绿灯且已启用所需工具时，空闲不必重连。** Windows 的「已配置」表示配置匹配，「已连接」表示当前会话已完成握手。WorkBuddy 按需释放会话后，代理可显示「已握手」。已接入后点「检查配置」还会离线验证本机程序的握手和工具列表，不消耗额度，也不验证 WorkBuddy 授权或 API 密钥。
 
@@ -143,7 +151,7 @@
 
 **同时更新命令行和桌面版**时先退出 App、停止旧代理并断开对应连接器，再运行安装命令。既有手动解压目录不受影响。切换安装目录时，请更新连接器指向的路径。
 
-**卸载**前先退出 App、停止代理并在 WorkBuddy 中移除连接器。需要删除生图凭据时先执行 `wbproxy remove-key`。以下命令会卸载程序、移除安装器创建且未经修改的桌面快捷方式和 PATH 项，保留图片、凭据及生图确认偏好。如需清除「始终免确认」，请先在 App 中选「每次确认」。
+**卸载**前如需撤销模型授权，先在桌面应用点「关闭复用」。需要删除 Windows 独立生图凭据时执行 `wbproxy remove-key`。再退出 App、停止代理并在 WorkBuddy 中移除连接器。以下命令会卸载程序、移除安装器创建且未经修改的桌面快捷方式和 PATH 项，保留图片、凭据、授权记录及生图确认偏好。如需清除「始终免确认」，请先在 App 中选「每次确认」。
 
 ```powershell
 & ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/maskerJT/workbuddy_local_proxy/main/install.ps1))) -Uninstall

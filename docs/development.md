@@ -7,8 +7,8 @@ Windows 桌面版与命令行版共用 Go 源码。构建需要 Go 1.25 或更�
 | 项目根目录、`internal/appicon` | 桌面窗口、图标、命令行解析、本机服务生命周期、尝试打开 WorkBuddy |
 | `internal/chat` | 检查请求、转发、修正 JSON 和 SSE，提供统计与可选状态页 |
 | `internal/connector` | 识别 `.workbuddy` 和 `.workbuddy-ai`，在选定的用户目录中经确认补充缺失的 `openai-images` |
-| `internal/bridge` | Windows 本机命名管道，核对两端进程用户和程序路径，传递生图请求与结果 |
-| `internal/images` | MCP stdio、握手状态、会话密钥、独立凭据、生图确认及 PNG 保存 |
+| `internal/bridge` | Windows 命名管道和 macOS 本机套接字，核对两端进程用户和程序路径，传递生图请求与结果 |
+| `internal/images` | MCP stdio、握手状态、会话密钥、模型授权、独立凭据、生图确认及 PNG 保存 |
 | `internal/update` | 检查 GitHub 正式版、下载完整性校验、Windows 原位替换与重启 |
 | `internal/upstream`、`internal/buildinfo` | 官方上游地址、网络策略、脱敏错误类别及版本号 |
 
@@ -22,15 +22,21 @@ Windows 关闭窗口时仅在托盘图标可用时隐藏，用户可单击图标
 
 `WorkBuddy Proxy.exe` 无参数启动时打开桌面窗口，监听 `127.0.0.1:8765` 和本机命名管道。WorkBuddy 另行以 `-image-mcp` 启动 stdio 子进程。子进程仅向标准输出写 JSON-RPC 消息，收到 `initialize` 和有效的 `notifications/initialized` 后持有 Windows 命名事件，直到会话退出。事件按安装目录及代理端口隔离，只表示握手状态，不参与授权。Windows 桌面版会区分已结束的短会话与仍在运行的会话。已接入后点击「检查配置」，以当前 EXE 执行离线握手和 `tools/list`，不运行配置文件中的命令，不触发真实会话信号。
 
-- 桌面版每次启动默认开启本次复用。OpenAI 普通 `POST /v1/responses` 在同一次启用期间收到上游 HTTP 200 的 JSON 或 SSE 响应头后，才暂存符合条件的密钥。跳过连接测试、错误响应及带有 `OpenAI-Organization` 或 `OpenAI-Project` 的请求。关闭复用、退出或遇到不同的有效密钥会清空会话密钥，换密钥时暂停复用。命令行聊天入口不启用此功能。
-- 默认连接器经本机通道传递提示词、画幅和服务商标记，由桌面主进程确认并提交生图请求。管道不传密钥，聊天 HTTP 端口不提供生图路由。桌面连接器需要主程序运行。旧命令行连接器在桌面应用未运行时可独立工作，显式指定 `--proxy-port` 时始终使用独立凭据。
+- 未指定模型来源的服务商默认通过代理对话复用。OpenAI 普通 `POST /v1/responses` 在同一次启用期间收到上游 HTTP 200 的 JSON 或 SSE 响应头后，才暂存符合条件的密钥。跳过连接测试、错误响应及带有 `OpenAI-Organization` 或 `OpenAI-Project` 的请求。关闭复用、退出或遇到不同的有效密钥会清空会话密钥，换密钥时暂停复用。命令行聊天入口不启用此功能。
+- 默认连接器经本机通道传递提示词、画幅和服务商标记，由桌面主进程确认并提交生图请求。管道不传密钥，聊天 HTTP 端口不提供生图路由。v0.7.3 起，桌面应用未运行时，已授权的 stdio 连接器可独立调用生图接口，每次请求都需本机确认。明确指定 `-proxy-port` 时仍使用 Windows 的独立 OpenAI 凭据。
 - 用户选择独立模式时，可通过 `wbproxy images` 将生图凭据保存到 Windows 凭据管理器。桌面入口按用户选择处理生图确认，独立 CLI 默认仍逐次确认。仅「始终免确认」将 DWORD 值 `1` 写入 `HKCU\Software\WorkBuddyLocalProxy\SkipOpenAIAndGeminiConfirmation`，其他两种模式均清除此值。读取失败时恢复逐次确认。详见[生图说明](images.md)。
+
+### 模型授权
+
+- 默认不读取 WorkBuddy 的 `models.json`。用户在「密钥来源」同意后，只读选定标准目录下的模型文件。仅允许官方或本项目本地地址和对应服务商的兼容模型。选择对每家服务商独立生效。生图请求只发往固定的官方接口。
+- 仅保存授权标识，Mac 使用 `~/.wbproxy-mac/image-model-bindings`，Windows 使用 `HKCU\Software\WorkBuddyLocalProxy` 下的 `ImageModelBindings` 二进制值。密钥不会额外落盘、进入 MCP 配置或返回给调用方。模型条目 ID、名称、地址和密钥共同参与指纹计算。同名候选隐藏，指纹不匹配时需重新选择，不自动更换付费账户。
+- 「关闭复用」清除两家授权和本次对话复用。仅退出桌面应用会保留授权。独立运行的 stdio 不沿用桌面免确认偏好。测试用临时用户目录和合成模型配置，检查撤销、更换密钥、服务商隔离，以及离线握手不会访问模型服务。
 
 ### Google 路由与密钥
 
-- Gemini 仅转发模型列表和对话，使用 [Google Chat Completions 兼容接口](https://aistudio.google.com/docs/openai)。拒绝非 Gemini 模型、误填的服务商密钥和重定向，错误消息不回显 Google 响应体。首次返回有效对话选项后才复用 Google 密钥。两家的内存状态互相独立，切换账号时只暂停对应服务。
+- Gemini 仅转发模型列表和对话，使用 [Google Chat Completions 兼容接口](https://aistudio.google.com/docs/openai)。拒绝非 Gemini 模型、误填的服务商密钥和重定向，错误消息不回显 Google 响应体。使用对话复用时，首次返回有效对话选项后才复用 Google 密钥。两家的内存状态互相独立，切换账号时只暂停对应服务。
 - 为兼容丢弃 [工具调用签名](https://aistudio.google.com/docs/thought-signatures) 的客户端，最多在内存缓存 128 条 Google 返回的签名，按密钥摘要、模型、调用 ID 和函数名匹配，15 分钟后不再使用。不会伪造签名。
-- `gemini_generate_image` 通过桌面进程调用固定的 Google `gemini-nano-banana-3:generateContent`。单次请求一张 1K 图片，Google 密钥通过请求头传递。保留 OpenAI 原有双字段本机协议，Google 使用额外标记，旧主程序拒绝此格式。首次升级时旧版单服务商免确认不自动扩展到 Google。
+- `gemini_generate_image` 调用固定的 Google `gemini-nano-banana-3:generateContent`。单次请求一张 1K 图片，Google 密钥通过请求头传递。保留 OpenAI 原有双字段本机协议，Google 使用额外标记，旧主程序拒绝此格式。首次升级时旧版单服务商免确认不自动扩展到 Google。
 - 桌面网络检测会分别查询两家的认证入口，不发送密钥，不改变对话计数。
 
 ## 模型选择

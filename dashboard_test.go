@@ -104,8 +104,8 @@ func TestNativeActionIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	symbols := []string{"WBLaunch", "WBAddress", "WBModel", "WBConnect", "WBConfig", "WBShare", "WBFolder", "WBTest", "WBUpdate", "WBAsk", "WBOnce", "WBAlways", "WBModelPicker", "WBFixModel", "WBGeminiAddress", "WBGeminiModel", "WBPrompt", "WBGeminiPrompt"}
-	ids := []int{launchID, addressID, copyModelID, connectID, configID, shareID, folderID, testID, updateID, askID, onceID, alwaysID, modelPickerID, fixModelID, geminiAddressID, copyFlashID, openaiPromptID, geminiPromptID}
+	symbols := []string{"WBLaunch", "WBAddress", "WBModel", "WBConnect", "WBConfig", "WBShare", "WBFolder", "WBTest", "WBUpdate", "WBAsk", "WBOnce", "WBAlways", "WBModelPicker", "WBFixModel", "WBGeminiAddress", "WBGeminiModel", "WBPrompt", "WBGeminiPrompt", "WBSources"}
+	ids := []int{launchID, addressID, copyModelID, connectID, configID, shareID, folderID, testID, updateID, askID, onceID, alwaysID, modelPickerID, fixModelID, geminiAddressID, copyFlashID, openaiPromptID, geminiPromptID, sourcesID}
 	_, raw, _ := strings.Cut(string(header), "enum {")
 	enum, _, _ := strings.Cut(raw, "};")
 	names := strings.Split(enum, ",")
@@ -131,7 +131,7 @@ func TestSharedDashboardLayout(t *testing.T) {
 		}
 		controls[button.ID] = button.Frame
 	}
-	for id := launchID; id <= geminiPromptID; id++ {
+	for id := launchID; id <= sourcesID; id++ {
 		if id == onceID || id == alwaysID {
 			continue
 		}

@@ -56,26 +56,8 @@ func validConfirmationFile(st *unix.Stat_t) bool {
 }
 
 func (key confirmationKey) read() (bool, error) {
-	dir, err := openConfirmationDir(false)
-	if err != nil || dir < 0 {
-		return false, err
-	}
-	defer unix.Close(dir)
-	fd, err := unix.Openat(dir, string(key), unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-	if err == unix.ENOENT {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	f := os.NewFile(uintptr(fd), string(key))
-	defer f.Close()
-	var st unix.Stat_t
-	if err := unix.Fstat(fd, &st); err != nil || !validConfirmationFile(&st) {
-		return false, os.ErrPermission
-	}
-	data, err := io.ReadAll(io.LimitReader(f, int64(len(confirmationValue)+1)))
-	if err != nil {
+	data, err := readPrivatePreference(string(key), len(confirmationValue))
+	if err != nil || data == nil {
 		return false, err
 	}
 	if string(data) != confirmationValue {
@@ -85,27 +67,66 @@ func (key confirmationKey) read() (bool, error) {
 }
 
 func (key confirmationKey) write(always bool) error {
-	dir, err := openConfirmationDir(always)
+	if !always {
+		return writePrivatePreference(string(key), nil)
+	}
+	return writePrivatePreference(string(key), []byte(confirmationValue))
+}
+
+// Only a missing file or directory returns (nil, nil). Empty, malformed or
+// unsafe records must never be mistaken for a preference that was not set.
+func readPrivatePreference(name string, limit int) ([]byte, error) {
+	dir, err := openConfirmationDir(false)
+	if err != nil || dir < 0 {
+		return nil, err
+	}
+	defer unix.Close(dir)
+	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err == unix.ENOENT {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), name)
+	defer f.Close()
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil || !validConfirmationFile(&st) {
+		return nil, os.ErrPermission
+	}
+	data, err := io.ReadAll(io.LimitReader(f, int64(limit+1)))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 || len(data) > limit {
+		return nil, os.ErrInvalid
+	}
+	return data, nil
+}
+
+// An empty preference revokes the corresponding opt-in.
+func writePrivatePreference(name string, data []byte) error {
+	dir, err := openConfirmationDir(len(data) != 0)
 	if err != nil || dir < 0 {
 		return err
 	}
 	defer unix.Close(dir)
 	var st unix.Stat_t
-	err = unix.Fstatat(dir, string(key), &st, unix.AT_SYMLINK_NOFOLLOW)
+	err = unix.Fstatat(dir, name, &st, unix.AT_SYMLINK_NOFOLLOW)
 	if err != nil && err != unix.ENOENT {
 		return err
 	}
 	if err == nil && !validConfirmationFile(&st) {
 		return os.ErrPermission
 	}
-	if !always {
+	if len(data) == 0 {
 		if err == unix.ENOENT {
 			return nil
 		}
-		return unix.Unlinkat(dir, string(key), 0)
+		return unix.Unlinkat(dir, name, 0)
 	}
 
-	// Publish only a complete, private, fixed opt-in marker.
+	// Publish only a complete, private, opt-in record.
 	tmp := ".confirmation-" + rand.Text()
 	fd, err := unix.Openat(dir, tmp, unix.O_WRONLY|unix.O_CLOEXEC|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW, 0600)
 	if err != nil {
@@ -117,12 +138,12 @@ func (key confirmationKey) write(always bool) error {
 		f.Close()
 		return os.ErrPermission
 	}
-	if _, err := f.WriteString(confirmationValue); err != nil {
+	if _, err := f.Write(data); err != nil {
 		f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return unix.Renameat(dir, tmp, dir, string(key))
+	return unix.Renameat(dir, tmp, dir, name)
 }

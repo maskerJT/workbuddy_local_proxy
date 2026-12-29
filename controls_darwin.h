@@ -3,7 +3,7 @@
 enum {
     WBLaunch = 101, WBAddress, WBModel, WBConnect, WBConfig, WBShare, WBFolder,
     WBTest, WBUpdate, WBAsk, WBOnce, WBAlways, WBModelPicker, WBFixModel,
-    WBGeminiAddress, WBGeminiModel, WBPrompt, WBGeminiPrompt, WBRefresh
+    WBGeminiAddress, WBGeminiModel, WBPrompt, WBGeminiPrompt, WBSources, WBRefresh
 };
 void wbRun(const char *);
 void wbFailure(void);

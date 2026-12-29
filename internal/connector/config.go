@@ -1,5 +1,5 @@
-// Package connector manages only the openai-images entry in WorkBuddy's
-// per-user MCP configuration. No configuration values leave this package.
+// Package connector manages WorkBuddy's per-user openai-images entry
+// and provides read-only access to explicitly selected model profiles.
 package connector
 
 import (

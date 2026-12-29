@@ -18,10 +18,8 @@ import (
 	"net/http"
 	"os"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
 	"unsafe"
 
 	"workbuddy_local_proxy/internal/bridge"
@@ -52,18 +50,9 @@ func macImageConsent(ctx context.Context, prompt, size string) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	text := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			return ' '
-		}
-		return r
-	}, prompt)
-	preview := []rune(strings.Join(strings.Fields(text), " "))
-	if len(preview) > 220 {
-		preview = append(preview[:220], '…')
-	}
+	preview := imagePromptPreview(prompt)
 	accepted := false
-	cText(fmt.Sprintf("将使用对应的对话密钥向以下服务发送完整提示词，可能产生 API 费用。\n\n%s · 1 张 PNG\n\n提示词预览\n「%s」", size, string(preview)), func(p *C.char) { accepted = C.wbApprove(p) != 0 })
+	cText(fmt.Sprintf("将使用对应的生图密钥向以下服务发送完整提示词，可能产生 API 费用。\n\n%s · 1 张 PNG\n\n提示词预览\n「%s」", size, preview), func(p *C.char) { accepted = C.wbApprove(p) != 0 })
 	return accepted && ctx.Err() == nil
 }
 
@@ -124,6 +113,7 @@ func runDesktop() {
 	a.notice = macHint
 	images.ConfirmDesktop = macImageConsent
 	a.session.Share(true)
+	sourcesErr := a.session.LoadSources()
 	defer a.session.Share(false)
 	listener, err := bridge.Listen(ctx, func(ctx context.Context, prompt, shape string) (string, error) {
 		if !a.activity.TryRLock() {
@@ -140,10 +130,13 @@ func runDesktop() {
 	defer listener.Close()
 	if restarted {
 		a.afterUpdate = os.Args[3]
-		a.notice = "已更新，请重连 openai-images，用需要生图的服务商各聊一句。"
+		a.notice = "已更新，请重连 openai-images。可在「密钥来源」授权直接复用。"
 	}
 	if a.session.LoadConfirmation() != nil {
 		a.notice = "无法读取生图偏好，已恢复为每次确认。"
+	}
+	if sourcesErr != nil {
+		a.notice = sourcesErr.Error()
 	}
 	transport := upstream.Transport(0)
 	defer transport.CloseIdleConnections()
@@ -259,6 +252,19 @@ func wbAction(id, selection C.int) {
 		return
 	}
 	switch id {
+	case C.WBSources:
+		p := a.profile
+		if p == connector.Both {
+			switch C.wbProfile() {
+			case 1:
+				p = connector.AI
+			case 2:
+				p = connector.Standard
+			default:
+				return
+			}
+		}
+		a.configureSources(a.home, p, askMac, a.chooseSources)
 	case C.WBLaunch:
 		var ai C.int = 1
 		if a.profile == connector.Standard {

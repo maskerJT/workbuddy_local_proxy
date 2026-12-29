@@ -4,7 +4,9 @@
 
 在 WorkBuddy 选择自定义模型，地址用 `http://127.0.0.1:8765/gemini/v1`，模型名可用 `gemini-3.8-flash` 或 [Google 提供的其他 Gemini 对话模型](https://aistudio.google.com/docs/models)。在此配置中填写 [AI Studio API Key](https://aistudio.google.com/api-keys)，开启工具调用，关闭 **Responses API** 和 **自定义协议**。模型 ID 以 `gemini-` 开头，勿附加 `models/`。切换或固定 GPT 不会覆盖 Gemini。
 
-若客户端要求完整路径，开启自定义协议，地址改成 `http://127.0.0.1:8765/gemini/v1/chat/completions`，保持 Responses API 关闭。代理连接 [Google 官方兼容接口](https://aistudio.google.com/docs/openai)。保存后新建对话，选中 Gemini，发一句「只回复 OK」。成功后桌面版会显示 Google 密钥复用状态，可继续用 [Nano Banana 生图](images.md)。
+**直接连接 Google**　把地址改为 `https://generativelanguage.googleapis.com/v1beta/openai/`，保持 Responses API 和自定义协议关闭，开启工具调用。直连不会经过本机聊天代理。如需 Nano Banana，先在桌面应用的[密钥来源](images.md#密钥来源)中授权 Google 使用该模型的密钥，即可跳过首次聊天。使用上面的本机地址时，聊天仍需代理运行。
+
+若使用代理且客户端要求完整路径，开启自定义协议，地址改成 `http://127.0.0.1:8765/gemini/v1/chat/completions`，保持 Responses API 关闭。代理连接 [Google 官方兼容接口](https://aistudio.google.com/docs/openai)。保存后新建对话，选中 Gemini，发一句「只回复 OK」。成功后桌面版会显示 Google 密钥复用状态，可继续用 [Nano Banana 生图](images.md)。
 
 - 连接测试会使用 API 额度。单条固定的 1 token 测试以最多 128 tokens 发送，不触发生图密钥复用。
 - 400 或 404 时检查模型名、地址、协议及工具历史。若旧对话缺失工具签名，请新建对话。401 或 403 时核对 Google 密钥、项目访问权限和地区。429 时查看 [AI Studio](https://aistudio.google.com/) 中的项目限额和余额。
@@ -18,7 +20,7 @@
 
 ### 首次配置 GPT
 
-**桌面版每次启动默认开启[本次密钥复用](images.md#本次复用的范围)**。符合条件的聊天密钥会暂存在主进程内存中，供生图使用。只想聊天时可在发送第一条消息前点击「关闭复用」，也可跳过添加生图连接器。原命令行聊天代理不保留生图用的密钥。
+**未单独授权模型时，桌面版默认开启[本次密钥复用](images.md#本次复用的范围)**。符合条件的聊天密钥会暂存在主进程内存中，供生图使用。只想聊天时可跳过添加生图连接器。点击「关闭复用」会撤销已保存的两家模型授权，并关闭本次对话复用。原命令行聊天代理不保留生图用的密钥。
 
 1. 在运行 WorkBuddy 的 Windows 电脑上双击桌面快捷方式 **WorkBuddy Local Proxy**。使用 ZIP 时，请完整解压到固定目录，双击 **`WorkBuddy Proxy.exe`**。等窗口显示本机聊天服务已启动。若 WorkBuddy 没有打开，请点右上角「打开 WorkBuddy」。代理会尝试唤起已有窗口并查找桌面和开始菜单快捷方式。如果仍找不到，按提示选择安装目录里的 `WorkBuddy.exe` 或 `WorkBuddy AI.exe`，代理会记住路径。
 2. 在 GPT 行点「复制地址」，在「GPT 模型」下拉框中选 Sol 或 Astra 并点「复制模型」取得模型 ID，在 WorkBuddy 的「设置 → 模型」添加自定义模型。已使用 OpenAI Responses API 且关闭自定义协议的用户，只需把原来的 `https://api.openai.com/v1` 改成下表地址。

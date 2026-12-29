@@ -83,6 +83,7 @@ func runDesktop() {
 	defer func() { cancel(); a.closeUpdates() }()
 	a.session.Share(true)
 	prefsErr := a.session.LoadConfirmation()
+	sourcesErr := a.session.LoadSources()
 	defer a.session.Share(false)
 	imagesPipe, err := bridge.Listen(ctx, func(ctx context.Context, prompt, shape string) (string, error) {
 		if !a.activity.TryRLock() {
@@ -118,10 +119,13 @@ func runDesktop() {
 	a.notice = "本机直连 · 关闭窗口后继续运行，右键托盘图标或按 Ctrl+Q 退出。"
 	if restarted {
 		a.previousDigest = os.Args[3]
-		a.notice = "已更新至 " + buildinfo.Version + "。用对应模型聊一句即可复用密钥。"
+		a.notice = "已更新至 " + buildinfo.Version + "。请重连 openai-images，已有授权仍然有效。"
 	}
 	if prefsErr != nil {
 		a.notice = "读取生图设置失败，已恢复每次确认。"
+	}
+	if sourcesErr != nil {
+		a.notice = sourcesErr.Error()
 	}
 	if !a.runWindow() {
 		alert(0, "无法创建桌面窗口，请在 Windows 桌面会话中重试。")
@@ -210,6 +214,19 @@ func (a *desktop) clicked(id int) {
 		return question(a.hwnd, title+"\n\n"+details, 0x134) == 6
 	}
 	switch id {
+	case sourcesID:
+		p := a.profile
+		if p == connector.Both {
+			switch question(a.hwnd, "请选择模型所在的 WorkBuddy 配置目录。\n\n是     WorkBuddy AI     .workbuddy-ai\n否     WorkBuddy          .workbuddy\n取消  返回", 0x223) {
+			case 6:
+				p = connector.AI
+			case 7:
+				p = connector.Standard
+			default:
+				return
+			}
+		}
+		a.configureSources(a.home, p, confirm, a.chooseSources)
 	case updateID:
 		a.checkUpdate()
 	case launchID:

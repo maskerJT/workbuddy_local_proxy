@@ -36,6 +36,7 @@ inputs=(
     packaging/macos/{Info.plist,Proxy.icns,ProxyKey.png,README.md,Go-LICENSE}
     app_darwin.go macstate_darwin.go macstate_darwin_test.go native_darwin.m controls_darwin.h
     dashboard.go dashboard_layout.go dashboard_test.go
+    sources.go sources_darwin.go sources_darwin.m sources_darwin_test.go
     cli.go desktop_other.go desktop_workbuddy_other.go main.go providers.go proxy_port.go server.go
     cli_test.go mcp_mac_darwin_test.go outbound_test.go providers_test.go
     internal/bridge/{bridge,bridge_darwin,bridge_test}.go
@@ -45,7 +46,8 @@ inputs=(
     internal/chat/{diagnose,gemini,model,probe,proxy,transform}_test.go
     internal/connector/{config,files,files_unix,profiles,connector_test,profiles_test}.go
     internal/images/{commands,confirmation,confirmation_darwin,credential_other,desktop_other}.go
-    internal/images/{gemini,generate,mcp,session,signal_darwin}.go
+    internal/images/{gemini,generate,mcp,session,signal_darwin,sources,sources_test}.go
+    internal/images/{binding_store,binding_store_test,binding_store_darwin,binding_store_darwin_test}.go
     internal/images/{confirmation,confirmation_darwin,gemini,generate,mcp,session}_test.go
     internal/update/{release,download_test,install_darwin,install_darwin_test,channel_darwin,channel_darwin_test}.go
     internal/upstream/{errors,errors_test,google,google_test,transport}.go

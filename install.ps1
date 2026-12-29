@@ -12,10 +12,10 @@ param([switch]$Uninstall)
         throw 'Use Windows PowerShell 5.1 or PowerShell 7 on Windows.'
     }
 
-    $tag = 'v0.7.2'
+    $tag = 'v0.7.3'
     $hashes = @{
-        amd64 = '4aabcd974623d79e989b4d6760af125ca341522e58edcc478ef4426dd78549eb'
-        arm64 = '18ad3e714d7df11e4e5feb400213adb7c84217dd012a6662127515ecf89317f6'
+        amd64 = '47ed72eb924ad8a154560293400006fba911d13caee4014d8724e6a2d7772c17'
+        arm64 = '2cd94429f559457281850ec477a39bb57241263f28801acc63ca50531986a2cb'
     }
 
     $local = [Environment]::GetFolderPath('LocalApplicationData')

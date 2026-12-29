@@ -31,6 +31,7 @@ func main() {
 	}
 	// Never mix the human-facing console with the stdio protocol.
 	if opts.command == "mcp" {
+		enableStandaloneConsent()
 		if err := images.Serve(opts.proxyPort, desktopBuild == "1"); err != nil {
 			os.Exit(1)
 		}

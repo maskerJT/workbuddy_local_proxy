@@ -32,6 +32,7 @@ const (
 	copyFlashID
 	openaiPromptID
 	geminiPromptID
+	sourcesID
 )
 
 const (
@@ -128,19 +129,25 @@ func dashboard(st chat.Status, state connector.State, connected bool, mode, gemi
 	}
 	d.Mode = "OpenAI  ·  " + keyState(mode) + "       Google  ·  " + keyState(gemini)
 	switch {
+	case mode == images.Unavailable || gemini == images.Unavailable:
+		d.Tip = "授权需要更新，请点「密钥来源」重新选择或关闭复用。"
 	case mode == images.Changed || gemini == images.Changed:
 		d.ShareAction = "重置复用"
-		d.Tip = "密钥已更换。核对账号后重置复用，两家都需要重新对话。"
+		d.Tip = "对话密钥已更换。请核对账号后重置复用，已授权的模型不受影响。"
 	case mode == images.Independent:
 		d.ShareAction = "开启复用"
-	default:
-		d.Mode += "       密钥仅保留在内存中"
+	case mode != images.Configured && gemini != images.Configured:
+		d.Mode += "       仅内存"
 	}
 	return d
 }
 
 func keyState(mode images.Mode) string {
 	switch mode {
+	case images.Configured:
+		return "已授权模型"
+	case images.Unavailable:
+		return "需重选"
 	case images.Shared:
 		return "正在复用"
 	case images.Waiting:
@@ -238,12 +245,17 @@ func (a *dashboardController) handleAction(id, selection int, confirm confirmAct
 		}
 
 	case shareID:
-		if a.session.Mode() == images.Independent || a.session.Mode() == images.Changed || a.session.GeminiMode() == images.Changed {
+		switch {
+		case a.session.Mode() == images.Independent:
 			a.session.Share(true)
-			a.notice = "已重新开启复用。请用需要生图的服务商各聊一句。"
-		} else {
-			a.session.Share(false)
-			a.notice = "对话不受影响，生图密钥已从代理内存清除。"
+			a.notice = "已开启本次对话复用。也可在「密钥来源」选择模型。"
+		case a.session.Mode() == images.Unavailable || a.session.GeminiMode() == images.Unavailable:
+			a.disableSharing()
+		case a.session.Mode() == images.Changed || a.session.GeminiMode() == images.Changed:
+			a.session.ResetChanged()
+			a.notice = "已重置变更的对话密钥，请用对应服务商重新对话。"
+		default:
+			a.disableSharing()
 		}
 	case askID, onceID, alwaysID:
 		a.setChoice(images.Confirmation(id-askID), confirm)

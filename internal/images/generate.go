@@ -60,10 +60,19 @@ func (a imageArgs) size() string {
 }
 
 type imageGenerator struct {
-	transport  http.RoundTripper
-	home       string
-	credential func() (string, error)
-	confirm    func(context.Context, imageArgs) bool
+	transport    http.RoundTripper
+	home         string
+	credential   func() (string, error)
+	binding      modelBinding
+	loadBindings func() (bindings, error)
+	confirm      func(context.Context, imageArgs) bool
+}
+
+func (g imageGenerator) savedSources() (bindings, error) {
+	if g.loadBindings != nil {
+		return g.loadBindings()
+	}
+	return currentBindings()
 }
 
 func validImageKey(key string) bool {
@@ -90,16 +99,32 @@ func (g imageGenerator) generate(ctx context.Context, a imageArgs) (string, erro
 	if ctx.Err() != nil {
 		return "", errors.New("已取消，尚未调用生图接口。")
 	}
-	key, err := g.credential()
-	if a.gemini {
-		if err != nil || !upstream.ValidGeminiKey(key) {
-			return "", errors.New("没有可用的 Google API 密钥，请开启密钥复用并用 Gemini 成功发送一条普通对话。")
+	// A bound key is resolved afresh after confirmation, so an on-disk
+	// revocation or account switch while the dialog is open cannot be missed.
+	var key string
+	if g.binding == (modelBinding{}) {
+		var err error
+		key, err = g.credential()
+		if a.gemini {
+			if err != nil || !upstream.ValidGeminiKey(key) {
+				return "", errors.New("没有可用的 Google API 密钥，请开启密钥复用并用 Gemini 成功发送一条普通对话。")
+			}
+		} else if err != nil || !validImageKey(key) {
+			return "", errors.New("没有可用的独立生图凭据。可在 WorkBuddy Proxy 中开启本次复用并成功对话一次，或使用 wbproxy images 配置独立密钥。")
 		}
-	} else if err != nil || !validImageKey(key) {
-		return "", errors.New("没有可用的独立生图凭据。可在 WorkBuddy Proxy 中开启本次复用并成功对话一次，或使用 wbproxy images 配置独立密钥。")
 	}
 	if !g.confirm(ctx, a) || ctx.Err() != nil {
 		return "", errors.New("生图未获本机授权或已取消，没有发送请求。")
+	}
+	if g.binding != (modelBinding{}) {
+		b, err := g.savedSources()
+		if err != nil || b.forProvider(a.gemini) != g.binding {
+			return "", errBinding
+		}
+		key, err = g.binding.resolve(g.home, a.gemini)
+		if err != nil {
+			return "", err
+		}
 	}
 	// Test writability before billing. A forced exit during the request or
 	// a partial write must never expose an empty or incomplete PNG.

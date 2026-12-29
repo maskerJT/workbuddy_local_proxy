@@ -23,9 +23,10 @@ type Session struct {
 }
 
 type imageAccount struct {
-	mode  Mode
-	key   []byte
-	epoch uint64
+	mode    Mode
+	key     []byte
+	epoch   uint64
+	binding modelBinding
 }
 
 type Mode uint8
@@ -35,6 +36,8 @@ const (
 	Waiting
 	Shared
 	Changed
+	Configured // Explicit, account-pinned access to WorkBuddy models.json.
+	Unavailable
 )
 
 func (s *Session) Mode() Mode {
@@ -55,6 +58,7 @@ func (s *Session) reset(account *imageAccount, mode Mode) {
 	}
 	clear(account.key)
 	account.key = nil
+	account.binding = modelBinding{}
 	account.epoch++
 	account.mode = mode
 }
@@ -133,6 +137,11 @@ func (s *Session) generate(ctx context.Context, g imageGenerator, args imageArgs
 		account = &s.gemini
 	}
 	switch account.mode {
+	case Unavailable:
+		s.mu.Unlock()
+		return "", errModel
+	case Configured:
+		g.binding = account.binding
 	case Independent:
 		if args.gemini {
 			s.mu.Unlock()
@@ -159,5 +168,13 @@ func (s *Session) generate(ctx context.Context, g imageGenerator, args imageArgs
 		s.active, s.cancel = nil, nil
 		s.mu.Unlock()
 	}()
-	return g.generate(job, args)
+	path, err := g.generate(job, args)
+	if errors.Is(err, errModel) || errors.Is(err, errBinding) {
+		s.mu.Lock()
+		if account.mode == Configured && account.binding == g.binding {
+			account.mode = Unavailable
+		}
+		s.mu.Unlock()
+	}
+	return path, err
 }

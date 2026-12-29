@@ -35,7 +35,7 @@ var desktopLayout = dashboardLayout{
 
 	Images: frame{26, 385, 632, 231}, ImageBadge: frame{523, 403, 108, 28},
 	ImageText: "生图 MCP", ImageTitle: frame{50, 403, 160, 26},
-	Mode: frame{50, 436, 585, 21}, Tip: frame{50, 461, 585, 21},
+	Mode: frame{50, 436, 448, 21}, Tip: frame{50, 461, 585, 21},
 	Consent: frame{50, 504, 91, 24}, ConsentText: "生图确认",
 	Segments: frame{143, 496, 491, 37}, Choices: [3]string{"每次确认", "本次免确认", "始终免确认"},
 	Notice: frame{28, 630, 493, 41},
@@ -49,6 +49,7 @@ var desktopLayout = dashboardLayout{
 		{copyFlashID, "复制 Gemini 示例模型", "doc.on.doc", frame{470, 317, 162, 34}},
 		{openaiPromptID, "复制 GPT 指令", "doc.on.doc", frame{212, 401, 132, 32}},
 		{geminiPromptID, "复制 Nano Banana 指令", "doc.on.doc", frame{344, 401, 175, 32}},
+		{sourcesID, "密钥来源", "key", frame{508, 434, 126, 26}},
 		{connectID, "检查配置", "checkmark.circle", frame{50, 553, 127, 38}},
 		{configID, "复制配置", "doc.on.doc", frame{187, 553, 127, 38}},
 		{shareID, "关闭复用", "key", frame{324, 553, 127, 38}},

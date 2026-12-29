@@ -4,6 +4,10 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
   throw 'Desktop smoke test needs a GitHub-hosted Windows runner'
 }
 $ErrorActionPreference = 'Stop'
+$registryPath = 'HKEY_CURRENT_USER\Software\WorkBuddyLocalProxy'
+if ($null -ne [Microsoft.Win32.Registry]::GetValue($registryPath,'ImageModelBindings',$null)) {
+  throw 'Refusing to test with existing source selections'
+}
 $exe = (Resolve-Path -LiteralPath '.\WorkBuddy Proxy.exe').Path
 $portable = $env:DESKTOP_TEST_VARIANT -eq 'portable'
 if ($portable) {
@@ -31,6 +35,7 @@ public static class DesktopTest {
   [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)] public static extern IntPtr ReadCaption(IntPtr hwnd,uint msg,IntPtr n,System.Text.StringBuilder text);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr GetProp(IntPtr hwnd,string name);
   [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd,int cmd);
   [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd,uint cmd);
@@ -121,6 +126,44 @@ function Complete-TestDialog($hwnd, [int]$answer) {
   Assert-TestWindow $dialog
   if ([DesktopTest]::GetWindow($dialog,4) -ne $hwnd) { throw 'Unexpected dialog owner' } # GW_OWNER
   Send-TestMessage ([DesktopTest]::GetDlgItem($dialog,$answer)) 245 # BM_CLICK on IDYES or IDNO
+}
+function Set-TestSources($hwnd, [int]$expectedGoogle, [int]$nextGoogle, [switch]$Cancel) {
+  Send-TestMessage ([DesktopTest]::GetDlgItem($hwnd,119)) 245
+  Complete-TestDialog $hwnd 6 # Allow the app to read only the synthetic model file.
+  $limit = (Get-Date).AddSeconds(8)
+  do {
+    Start-Sleep -Milliseconds 100
+    $dialog = [DesktopTest]::FindWindow('#32770','生图密钥来源')
+    if ((Get-Date) -gt $limit) { throw 'Source picker missing' }
+  } until ($dialog -ne [IntPtr]::Zero -and [DesktopTest]::IsWindowVisible($dialog))
+  Assert-TestWindow $dialog
+  if ([DesktopTest]::GetWindow($dialog,4) -ne $hwnd) { throw 'Unexpected source picker owner' }
+  foreach ($id in 201,202) {
+    $picker = [DesktopTest]::GetDlgItem($dialog,$id)
+    Assert-TestWindow $picker
+    $expected = $id -eq 201 ? 0 : $expectedGoogle
+    if ([DesktopTest]::SendMessage($picker,0x146,0,0).ToInt32() -ne 2 -or
+        [DesktopTest]::SendMessage($picker,0x147,0,0).ToInt32() -ne $expected) {
+      throw "Unexpected source options or restored selection on control $id"
+    }
+  }
+  $google = [DesktopTest]::GetDlgItem($dialog,202)
+  if ([DesktopTest]::SendMessage($google,0x14e,$nextGoogle,0).ToInt32() -ne $nextGoogle) {
+    throw 'Google source selection failed'
+  }
+  $answer = $Cancel ? 2 : 1
+  Send-TestMessage ([DesktopTest]::GetDlgItem($dialog,$answer)) 245
+  $wantBinding = $Cancel ? $expectedGoogle : $nextGoogle
+  do {
+    Start-Sleep -Milliseconds 100
+    $saved = [Microsoft.Win32.Registry]::GetValue($registryPath,'ImageModelBindings',$null)
+    if ((Get-Date) -gt $limit) { throw 'Source selection was not saved or revoked as expected' }
+  } until ([DesktopTest]::IsWindowEnabled($hwnd) -and
+           (($wantBinding -eq 0 -and $null -eq $saved) -or
+            ($wantBinding -eq 1 -and $saved -is [byte[]] -and $saved.Length -gt 0)))
+  if ($null -ne $saved -and [Text.Encoding]::UTF8.GetString($saved).Contains('synthetic-not-a-key')) {
+    throw 'Source selection copied a test credential'
+  }
 }
 function Select-TestModel($hwnd, [int]$index) {
   $picker = [DesktopTest]::GetDlgItem($hwnd,113)
@@ -228,6 +271,21 @@ try {
       (Get-TestCaption ([DesktopTest]::GetDlgItem($hwnd,103))) -ne '复制模型' -or
       (Get-TestCaption ([DesktopTest]::GetDlgItem($hwnd,114))) -ne '固定使用') { throw 'Unexpected desktop controls' }
   Assert-ConfirmationMode $hwnd 110
+  # Neither provider is called. Check independent choices, restart, cancellation
+  # and revocation before testing the original no-key MCP flow below.
+  $modelFile = Join-Path $settings 'models.json'
+  @(
+    @{id='stub-1';name='gpt-6.3-astra';url='http://127.0.0.1:8765/v1';apiKey='sk-synthetic-not-a-key'}
+    @{id='stub-2';name='gemini-4-neon';url='http://127.0.0.1:8765/gemini/v1';apiKey='AQ.synthetic-not-a-key'}
+  ) | ConvertTo-Json | Set-Content -LiteralPath $modelFile -Encoding utf8NoBOM
+  $modelHash = (Get-FileHash -LiteralPath $modelFile).Hash
+  Set-TestSources $hwnd 0 1
+  Stop-TestApp $hwnd
+  $gui = Start-TestApp $false
+  $hwnd = Wait-TestWindow
+  Set-TestSources $hwnd 1 0 -Cancel
+  Set-TestSources $hwnd 1 0
+  if ((Get-FileHash -LiteralPath $modelFile).Hash -cne $modelHash) { throw 'Model settings changed' }
   $second = Start-TestApp $false
   if (!$second.WaitForExit(5000) -or $second.ExitCode -ne 0) { throw 'Duplicate launch did not focus existing window' }
   Test-ClientRestore $hwnd
